@@ -143,6 +143,30 @@ export interface ConfigSchema {
     'webdav.url': string;
     'webdav.username': string;
     'webdav.password': string;
+
+    // —— NAS 混合播放路由与囤囤鼠后台入库 ——
+    /** 播放优先级策略：online-first=线上源优先，nas-first=自有库优先，source-only=仅按原来源 */
+    'nas.playbackStrategy': 'online-first' | 'nas-first' | 'source-only';
+    /** 自有 Navidrome 插件标识名，用于回传防死循环与播放路由识别 */
+    'nas.navidromePlatform': string;
+    /** 局域网入库服务地址 */
+    'nas.lanUrl': string;
+    /** 公网主入库服务地址 */
+    'nas.wanUrl': string;
+    /** 公网备用入库服务地址 */
+    'nas.wanFallbackUrl': string;
+    /** 入库接口鉴权令牌，不纳入备份白名单 */
+    'nas.token': string;
+    /** 点击下载时自动入库 */
+    'nas.hoardOnDownload': boolean;
+    /** 点击红心收藏时自动入库 */
+    'nas.hoardOnFavorite': boolean;
+    /** 加入自建歌单时自动入库 */
+    'nas.hoardOnPlaylistAdd': boolean;
+    /** 完整播放超过 80% 时静默入库 */
+    'nas.hoardOnPlay80': boolean;
+    /** 入库时优先解析最高无损音质直链 */
+    'nas.preferLosslessForNas': boolean;
 }
 
 export type ConfigKey = keyof ConfigSchema;
@@ -222,6 +246,17 @@ export const configDefaults: Partial<ConfigSchema> = {
     // 睡眠场景里几分钟误差无代价、被切醒有，故默认不中断歌曲
     // lastCustomMinutes 不列默认 → 未用过自定义时读回 undefined，面板不显示「上次」
     'sleepTimer.waitForCurrentEnd': true,
+    'nas.playbackStrategy': 'online-first',
+    'nas.navidromePlatform': 'Navidrome',
+    'nas.lanUrl': 'http://192.168.50.36:3105',
+    'nas.wanUrl': 'https://music6.pigggg.fun:18443',
+    'nas.wanFallbackUrl': 'https://music.pigggg.fun',
+    'nas.token': '',
+    'nas.hoardOnDownload': true,
+    'nas.hoardOnFavorite': true,
+    'nas.hoardOnPlaylistAdd': true,
+    'nas.hoardOnPlay80': true,
+    'nas.preferLosslessForNas': true,
 };
 
 /** 0–1 比例的归一化坐标 */
@@ -314,6 +349,17 @@ export const configRules = {
     'webdav.url': isNonEmptyString,
     'webdav.username': isString,
     'webdav.password': isString,
+    'nas.playbackStrategy': oneOf('online-first', 'nas-first', 'source-only'),
+    'nas.navidromePlatform': isNonEmptyString,
+    'nas.lanUrl': isString,
+    'nas.wanUrl': isString,
+    'nas.wanFallbackUrl': isString,
+    'nas.token': isString,
+    'nas.hoardOnDownload': isBoolean,
+    'nas.hoardOnFavorite': isBoolean,
+    'nas.hoardOnPlaylistAdd': isBoolean,
+    'nas.hoardOnPlay80': isBoolean,
+    'nas.preferLosslessForNas': isBoolean,
 } satisfies {
     [K in ConfigKey]: (value: unknown) => value is ConfigSchema[K];
 };

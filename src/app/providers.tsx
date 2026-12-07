@@ -25,6 +25,7 @@ import { useColors } from '@/design';
 import { useScreenReaderEnabled } from '@/hooks/useScreenReaderEnabled';
 import { t } from '@/i18n';
 import { navigationRef } from '@/infra/navigation';
+import { CouiProvider } from '@/theme/coui17';
 import { colord } from '@/utils/color';
 
 import { DeferredInit } from './deferredInit';
@@ -119,34 +120,39 @@ export function Providers({ children }: { children: ReactNode }) {
                 {/* 跟随系统「减弱动态效果」无障碍开关 */}
                 <ReducedMotionConfig mode={ReduceMotion.System} />
                 <SafeAreaProvider>
-                    <QueryClientProvider client={queryClient}>
-                        <BlurTargetView ref={blurTarget} style={styles.root}>
-                            <ThemedBackground>
-                                <ScreenReaderShield>
-                                    <NavigationContainer
-                                        ref={navigationRef}
-                                        theme={navTheme}
-                                        onReady={() =>
-                                            navigationFocus.sync(
-                                                navigationRef.getRootState(),
-                                            )
-                                        }
-                                        onStateChange={
-                                            navigationFocus.onStateChange
-                                        }
-                                    >
-                                        {children}
-                                    </NavigationContainer>
-                                </ScreenReaderShield>
-                            </ThemedBackground>
-                        </BlurTargetView>
-                        <DeferredInit />
-                        {/* overlay 渲染根宿主：在 Query/SafeArea/Gesture 内、绝对定位盖住导航 */}
-                        <OverlayHost
-                            blurTarget={blurTarget}
-                            onRenderError={onOverlayRenderError}
-                        />
-                    </QueryClientProvider>
+                    <CouiProvider>
+                        <QueryClientProvider client={queryClient}>
+                            <BlurTargetView
+                                ref={blurTarget}
+                                style={styles.root}
+                            >
+                                <ThemedBackground>
+                                    <ScreenReaderShield>
+                                        <NavigationContainer
+                                            ref={navigationRef}
+                                            theme={navTheme}
+                                            onReady={() =>
+                                                navigationFocus.sync(
+                                                    navigationRef.getRootState(),
+                                                )
+                                            }
+                                            onStateChange={
+                                                navigationFocus.onStateChange
+                                            }
+                                        >
+                                            {children}
+                                        </NavigationContainer>
+                                    </ScreenReaderShield>
+                                </ThemedBackground>
+                            </BlurTargetView>
+                            <DeferredInit />
+                            {/* overlay 渲染根宿主：在 Query/SafeArea/Gesture 内、绝对定位盖住导航 */}
+                            <OverlayHost
+                                blurTarget={blurTarget}
+                                onRenderError={onOverlayRenderError}
+                            />
+                        </QueryClientProvider>
+                    </CouiProvider>
                 </SafeAreaProvider>
             </KeyboardProvider>
         </GestureHandlerRootView>

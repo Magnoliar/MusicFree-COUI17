@@ -120,6 +120,10 @@ export class Playlist
 {
     readonly #config: IConfig;
     readonly #errorLog: IErrorLog;
+    readonly #onMusicAdded?: (
+        playlistId: string,
+        items: readonly MusicItem[],
+    ) => void;
     /** 本次 setup / 恢复期间记下的本地数据问题，flush 时合成一条记录 */
     #localDataIssues: string[] = [];
     readonly #index: MMKV = getOrCreateMMKV(PLAYLIST_INDEX_STORE_ID);
@@ -149,6 +153,7 @@ export class Playlist
     constructor(deps: PlaylistDeps) {
         this.#config = deps.config;
         this.#errorLog = deps.errorLog;
+        this.#onMusicAdded = deps.onMusicAdded;
     }
 
     /**
@@ -517,12 +522,14 @@ export class Playlist
     ): Promise<AddMusicResult> {
         return this.#enqueue(() => {
             this.#assertMusicWritable(playlistId);
+            const normalized = normalizeItems(items);
             const { collection, result } = this.#collectionOf(playlistId).add(
-                normalizeItems(items),
+                normalized,
                 Date.now(),
             );
             if (result.added > 0) {
                 this.#commitMusic(playlistId, collection);
+                this.#onMusicAdded?.(playlistId, normalized);
             }
             return result;
         });
@@ -638,6 +645,7 @@ export class Playlist
             }
             const { collection } = this.#favorite.add([item], Date.now());
             this.#commitMusic(FAVORITE_PLAYLIST_ID, collection);
+            this.#onMusicAdded?.(FAVORITE_PLAYLIST_ID, [item]);
             return true;
         });
     }

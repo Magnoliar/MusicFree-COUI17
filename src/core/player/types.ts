@@ -1,5 +1,6 @@
 import type { IConfig } from '@/core/config';
 import type { IMediaMeta } from '@/core/mediaMeta';
+import type { IPlaybackRouter } from '@/core/playbackRouter';
 import type { IPluginManager } from '@/core/plugin';
 import type {
     CustomNotificationButtonId,
@@ -212,4 +213,6 @@ export interface PlayerDeps {
     config: IConfig;
     /** 读本地 / 已下载路径（无本地文件时为空） */
     mediaMeta: IMediaMeta;
+    /** 可选混合播放优先级调度器 */
+    playbackRouter?: IPlaybackRouter;
 }

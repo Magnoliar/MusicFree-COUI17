@@ -60,6 +60,8 @@ export interface DownloadDeps {
     readonly localMusic: ILocalMusic;
     /** 离线播放锚点：完成时写入、删文件时按 path 清除 */
     readonly mediaMeta: IMediaMeta;
+    /** 可选入队回调，供后台入库引擎监听下载触发 */
+    readonly onEnqueued?: (items: readonly MusicItem[]) => void;
 }
 
 /**

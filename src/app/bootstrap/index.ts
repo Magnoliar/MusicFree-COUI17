@@ -12,6 +12,8 @@ import { localMusic, migrateLegacyDownloads } from '@/core/localMusic';
 import { lyric } from '@/core/lyric';
 import { mediaLibrary } from '@/core/mediaLibrary';
 import { mediaMeta } from '@/core/mediaMeta';
+import { nasHoarder } from '@/core/nasHoarder';
+import { playbackRouter } from '@/core/playbackRouter';
 import { player } from '@/core/player';
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
@@ -72,6 +74,13 @@ export async function bootstrap(): Promise<void> {
         }
     });
     player.subscribePlaybackStarted(item => history.add(item));
+    // 同步当前曲目播放路线并监听 80% 完播静默入库
+    player.subscribeCurrentMusic(item =>
+        playbackRouter?.syncCurrentTrack(item),
+    );
+    player.subscribeProgress(progress =>
+        nasHoarder?.handlePlaybackProgress(player.getCurrentMusic(), progress),
+    );
 
     try {
         // 歌单启动迁移：读 legacy LocalSheet.* → 写干净 Playlist.*（setup 恒 resolve、独立于插件/播放器）
@@ -143,6 +152,9 @@ export async function bootstrap(): Promise<void> {
         hasPluginPlatform: platform =>
             pluginManager.getByPlatform(platform) !== undefined,
     }).catch(() => undefined);
+
+    // 启动囤囤鼠离线持久化队列恢复与网络监听
+    nasHoarder?.setup();
 
     // 插件自动更新：开关开且距上次满一天才跑，全程静默；不 await，纯后台（内部恒 resolve）
     pluginManager.autoUpdate();

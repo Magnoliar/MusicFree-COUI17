@@ -21,6 +21,7 @@ import {
 
 import type { IConfig } from '@/core/config';
 import type { IMediaMeta } from '@/core/mediaMeta';
+import type { IPlaybackRouter } from '@/core/playbackRouter';
 import type { IPluginManager, Plugin } from '@/core/plugin';
 import type { NetworkClass } from '@/infra/network';
 import type { MediaSource, MusicItem, QualityKey } from '@/types';
@@ -183,6 +184,7 @@ export interface SourceResolverDeps {
     mediaMeta: IMediaMeta;
     config: IConfig;
     cache: SourceCache;
+    playbackRouter?: IPlaybackRouter;
 }
 
 export interface ResolveOptions {
@@ -220,6 +222,8 @@ export class SourceResolver {
     readonly #mediaMeta: IMediaMeta;
     readonly #config: IConfig;
     readonly #cache: SourceCache;
+    readonly #router?: IPlaybackRouter;
+    #lastStrategy?: string;
     /** 当前网络归类；订阅首报到达前是 unknown，届时按需现查一次 */
     #network: NetworkClass = 'unknown';
 
@@ -228,6 +232,7 @@ export class SourceResolver {
         this.#mediaMeta = deps.mediaMeta;
         this.#config = deps.config;
         this.#cache = deps.cache;
+        this.#router = deps.playbackRouter;
         // 单例常驻，退订函数不保留
         onNetworkClassChange(next => {
             this.#network = next;
@@ -277,6 +282,12 @@ export class SourceResolver {
         if (await this.#blockedByCellular(item)) {
             return { ok: false, reason: 'cellularBlocked' };
         }
+        // 策略切换时失效旧缓存键，确保新路由优先级立即生效
+        const strategy = this.#router?.getStrategy();
+        if (strategy && this.#lastStrategy && strategy !== this.#lastStrategy) {
+            this.#cache.invalidate?.(cacheKey);
+        }
+        this.#lastStrategy = strategy;
         const resolved = await this.#cache.resolveWith(cacheKey, async () => {
             const candidate = await this.#select(
                 item,
@@ -351,23 +362,36 @@ export class SourceResolver {
         opts: ResolveOptions,
         deadline: number,
     ): Promise<Candidate | null> {
-        // 1. 有效解析插件：配了替代源（且它能解析）就换成它喂同一 item，否则本插件（parser-swap，对齐 legacy）
-        const parser = this.#plugins.pickSourcePlugin(item);
-        if (parser) {
-            const r = await this.#tryPluginSource(
-                parser,
-                item,
-                quality,
-                deadline,
-            );
-            if (r) {
-                return r;
+        if (this.#router && !isLocalPlatform(item.platform)) {
+            const routed = await this.#router.resolve(item, quality, deadline, {
+                tryPluginSource: (plugin, target, q, dl) =>
+                    this.#tryPluginSource(plugin, target, q, dl),
+                tryEmbedded: (target, q) => this.#tryEmbedded(target, q),
+            });
+            if (routed) {
+                return routed.switchedPlatform
+                    ? { ...routed.candidate, similar: true }
+                    : routed.candidate;
             }
-        }
-        // 2. MusicItem 自带内嵌音源 / 直链兜底
-        const embedded = this.#tryEmbedded(item, quality);
-        if (embedded) {
-            return embedded;
+        } else {
+            // 1. 有效解析插件：配了替代源（且它能解析）就换成它喂同一 item，否则本插件（parser-swap，对齐 legacy）
+            const parser = this.#plugins.pickSourcePlugin(item);
+            if (parser) {
+                const r = await this.#tryPluginSource(
+                    parser,
+                    item,
+                    quality,
+                    deadline,
+                );
+                if (r) {
+                    return r;
+                }
+            }
+            // 2. MusicItem 自带内嵌音源 / 直链兜底
+            const embedded = this.#tryEmbedded(item, quality);
+            if (embedded) {
+                return embedded;
+            }
         }
         // 3. 相似歌兜底：跨启用插件模糊搜索换一首能播的（仅播放 + 配置开启）
         if (

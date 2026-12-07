@@ -229,6 +229,10 @@ describe('配置值域校验', () => {
             ],
             ['lyric.fontSize', ['small', 'standard', 'large', 'xlarge']],
             ['floatingLyric.mode', ['desktop', 'statusBar']],
+            [
+                'nas.playbackStrategy',
+                ['online-first', 'nas-first', 'source-only'],
+            ],
         ];
         for (const [key, members] of cases) {
             for (const member of members) {

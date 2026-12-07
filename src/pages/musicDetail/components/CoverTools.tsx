@@ -1,7 +1,13 @@
+/**
+ * 沉浸播放页底部工具行（COUI 17 升级版）
+ * 保留全部原版收藏、下载、评论、音质、均衡器与更多功能，并接入一键入库 NAS 动作
+ */
 import { useNavigation } from '@react-navigation/native';
 import { memo, useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { showToast } from '@/components/overlay';
+import { triggerManualHoard, useTrackNasStatus } from '@/core/nasHoarder';
 import { layout, space } from '@/design';
 import { useT } from '@/i18n';
 import { stash } from '@/infra/stash';
@@ -20,7 +26,6 @@ import { ToolButton } from './ToolButton';
 export const CoverTools = memo(function CoverToolsBase() {
     const t = useT();
     const navigation = useNavigation();
-    // 判据与短窗口的溢出菜单共用一份（见 hooks/useNowPlayingSongTools）
     const {
         currentMusic,
         isFavorited,
@@ -35,13 +40,39 @@ export const CoverTools = memo(function CoverToolsBase() {
         supportsComment,
     } = useNowPlayingSongTools();
 
+    const nasStatus = useTrackNasStatus(
+        currentMusic
+            ? { platform: currentMusic.platform, id: currentMusic.id }
+            : null,
+    );
+    const isNavidromeTrack = Boolean(
+        currentMusic?.platform.toLowerCase().includes('navidrome'),
+    );
+    const inNas = isNavidromeTrack || nasStatus === 'in_nas';
+
     const startDownload = useCallback(() => {
         if (currentMusic) {
             requestDownload(currentMusic);
         }
     }, [currentMusic, requestDownload]);
 
-    // 评论页：MusicItem 含插件私有字段、不可靠序列化 → 存 stash 只传 ticket
+    const handleHoard = useCallback(() => {
+        if (!currentMusic) {
+            return;
+        }
+        if (inNas) {
+            showToast('已在 NAS 曲库中', { type: 'info' });
+            return;
+        }
+        triggerManualHoard(currentMusic)
+            .then(() => {
+                showToast('已推送至 NAS 囤囤鼠', { type: 'success' });
+            })
+            .catch(() => {
+                showToast('入库任务提交失败', { type: 'error' });
+            });
+    }, [currentMusic, inNas]);
+
     const viewComments = useCallback(() => {
         if (!currentMusic) {
             return;
@@ -49,7 +80,6 @@ export const CoverTools = memo(function CoverToolsBase() {
         navigation.navigate('MusicComments', { ticket: stash(currentMusic) });
     }, [currentMusic, navigation]);
 
-    // 均衡器可用时倍速被收进「更多」（showPlaybackRate），仅正在播放页这一处显示
     const openMore = useCallback(() => {
         if (!currentMusic) {
             return;
@@ -80,6 +110,20 @@ export const CoverTools = memo(function CoverToolsBase() {
                 onPress={toggleFavorite}
             />
             <ToolButton
+                icon={inNas ? 'circle-check' : 'database'}
+                label={
+                    inNas
+                        ? '已入库'
+                        : nasStatus === 'syncing'
+                        ? '入库中'
+                        : '存 NAS'
+                }
+                accent={inNas}
+                disabled={!currentMusic}
+                accessibilityLabel={inNas ? '已在 NAS 曲库' : '立刻入库 NAS'}
+                onPress={handleHoard}
+            />
+            <ToolButton
                 icon={downloaded ? 'circle-check' : 'cloud-download'}
                 label={
                     downloaded
@@ -95,24 +139,23 @@ export const CoverTools = memo(function CoverToolsBase() {
                 onPress={startDownload}
             />
             <ToolButton
-                icon="message-circle"
-                label={t('musicDetail.tools.comment')}
-                accessibilityLabel={t('musicDetail.tools.comment')}
-                disabled={!supportsComment}
-                onPress={viewComments}
-            />
-            <ToolButton
                 icon="audio-lines"
                 label={qualityLabel}
                 accent={quality !== 'standard'}
-                // 本地来源的歌直接放盘上那份文件，没有音质档可选
                 disabled={isLocal}
                 accessibilityLabel={t('musicDetail.a11y.quality', {
                     value: qualityLabel,
                 })}
                 onPress={openQualityPicker}
             />
-            {eqAvailable ? (
+            {supportsComment ? (
+                <ToolButton
+                    icon="message-circle"
+                    label={t('musicDetail.tools.comment')}
+                    accessibilityLabel={t('musicDetail.tools.comment')}
+                    onPress={viewComments}
+                />
+            ) : eqAvailable ? (
                 <ToolButton
                     icon="sliders-vertical"
                     label={t('equalizerPanel.title')}
@@ -144,7 +187,6 @@ const styles = StyleSheet.create({
     row: {
         flexDirection: 'row',
         marginHorizontal: -layout.screenGutter,
-        // 行上下呼吸留白（内容居中，命中区仍 ≥ 44）
         paddingVertical: space.sm,
     },
 });

@@ -340,4 +340,6 @@ export interface PlaylistDeps {
     config: IConfig;
     /** 本地数据在启动装载 / 迁移时损坏或抛错的静默降级路径，只往这里留痕（不弹任何提示） */
     errorLog: IErrorLog;
+    /** 可选曲目加入回调，供后台入库引擎监听红心收藏与自建歌单新增 */
+    onMusicAdded?: (playlistId: string, items: readonly MusicItem[]) => void;
 }

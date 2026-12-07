@@ -77,6 +77,7 @@ export class Download implements IDownload {
     #changingDownloadDir = false;
     readonly #completion: CompletionCommitter;
     readonly #scheduler: Scheduler;
+    readonly #onEnqueued?: (items: readonly MusicItem[]) => void;
     /** 共享的一次性启动：重复调用复用同一次，避免重复扫盘与重复注册 */
     #setupOnce: Promise<void> | undefined;
 
@@ -93,6 +94,7 @@ export class Download implements IDownload {
         deps.localMusic.subscribeFilesDeleted(paths => {
             this.#downloaded.onFilesDeleted(paths);
         });
+        this.#onEnqueued = deps.onEnqueued;
         this.#completion = new CompletionCommitter({
             registry: this.#registry,
             localMusic: deps.localMusic,
@@ -119,6 +121,7 @@ export class Download implements IDownload {
         const requestedQuality =
             this.#config.get('basic.defaultDownloadQuality') ?? 'standard';
         let accepted = 0;
+        const enqueuedItems: MusicItem[] = [];
         for (const item of items) {
             // 本地来源的歌指向设备上已有的 file:// 文件，没有可供下载的 HTTP 源；
             // 挡在入队处而非各个入口：这是「下载」这件事的内在规则，
@@ -149,7 +152,11 @@ export class Download implements IDownload {
             });
             if (put) {
                 accepted++;
+                enqueuedItems.push(item as MusicItem);
             }
+        }
+        if (enqueuedItems.length > 0) {
+            this.#onEnqueued?.(enqueuedItems);
         }
         if (accepted > 0) {
             this.#scheduler.pump();

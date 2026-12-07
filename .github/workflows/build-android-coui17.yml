@@ -1,0 +1,256 @@
+name: Build Android COUI17
+run-name: 构建 MusicFree COUI17 Android APK (${{ inputs.build_type || 'release' }} / ${{ inputs.abi || 'arm64-v8a' }})
+
+# 云端构建 MusicFree COUI 17 定制版 Android APK
+# 工具链版本与仓库内配置文件严格对齐：
+# - Node.js: 22（package.json engines >= 22.22.1）
+# - JDK: 17 Temurin（对齐上游 build-android 复合动作）
+# - Gradle: 9.4.1（android/gradle/wrapper/gradle-wrapper.properties）
+# - Android SDK: platforms;android-37.0 / build-tools;37.0.0（android/build.gradle compileSdkVersion=37）
+# - NDK / CMake: 27.1.12297006 / 3.31.6（android/build.gradle）
+# - 必须启用 submodules: recursive 以拉取 cpp/taglib-engine/third_party/taglib
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: '构建类型，release 为优化发布包，debug 为调试包'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+      abi:
+        description: '目标架构，arm64-v8a 适配主流 64 位手机且构建更快，all 输出全架构与通用包'
+        required: true
+        default: 'arm64-v8a'
+        type: choice
+        options:
+          - arm64-v8a
+          - all
+      publish_release:
+        description: '是否同步发布为 GitHub Release 产物'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-android-coui17-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: TypeCheck & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install JS dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Run architecture dependency check
+        run: npm run depcruise
+
+      - name: Run core unit tests
+        run: npx jest tests/ --ci
+
+  build-apk:
+    name: Build Android APK (${{ inputs.build_type || 'release' }} / ${{ inputs.abi || 'arm64-v8a' }})
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BUILD_TYPE: ${{ inputs.build_type || 'release' }}
+      TARGET_ABI: ${{ inputs.abi || 'arm64-v8a' }}
+      NDK_VERSION: '27.1.12297006'
+      COMPILE_SDK_PACKAGE: 'platforms;android-37.0'
+      BUILD_TOOLS_VERSION: '37.0.0'
+      CMAKE_VERSION: '3.31.6'
+      GRADLE_VERSION: '9.4.1'
+
+    steps:
+      - name: Checkout repository with recursive submodules
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install JS dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Setup Android SDK components
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "${COMPILE_SDK_PACKAGE}" \
+            "build-tools;${BUILD_TOOLS_VERSION}" \
+            "ndk;${NDK_VERSION}" \
+            "cmake;${CMAKE_VERSION}"
+
+      - name: Setup Gradle 9.4.1 with cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      - name: Setup ccache for native C++ builds
+        run: |
+          set -euo pipefail
+          if ! command -v ccache > /dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ccache > /dev/null
+          fi
+          {
+            echo "CCACHE_DIR=${HOME}/.ccache"
+            echo "CCACHE_BASEDIR=${GITHUB_WORKSPACE}"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_COMPILERCHECK=string:ndk-${NDK_VERSION}"
+            echo "CCACHE_MAXSIZE=3G"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros"
+            echo "CCACHE_PCH_EXTSUM=true"
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache ccache directory
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-coui17-${{ env.BUILD_TYPE }}-${{ env.TARGET_ABI }}-${{ env.NDK_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            ccache-coui17-${{ env.BUILD_TYPE }}-${{ env.TARGET_ABI }}-${{ env.NDK_VERSION }}-
+            ccache-coui17-${{ env.BUILD_TYPE }}-all-${{ env.NDK_VERSION }}-
+
+      - name: Configure optional Android keystore signing
+        if: env.BUILD_TYPE == 'release'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "使用仓库配置的正式 Keystore 进行签名"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > android/app/release.keystore
+            chmod 600 android/app/release.keystore
+            {
+              printf 'RELEASE_STORE_FILE=%s\n' 'release.keystore'
+              printf 'RELEASE_STORE_PASSWORD=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+              printf 'RELEASE_KEY_ALIAS=%s\n' "$ANDROID_KEY_ALIAS"
+              printf 'RELEASE_KEY_PASSWORD=%s\n' "$ANDROID_KEY_PASSWORD"
+            } > android/keystore.properties
+            chmod 600 android/keystore.properties
+          else
+            echo "未检测到正式 Keystore 密钥，自动回落调试签名以确保产物可直接安装"
+            {
+              printf 'RELEASE_STORE_FILE=%s\n' 'debug.keystore'
+              printf 'RELEASE_STORE_PASSWORD=%s\n' 'android'
+              printf 'RELEASE_KEY_ALIAS=%s\n' 'androiddebugkey'
+              printf 'RELEASE_KEY_PASSWORD=%s\n' 'android'
+            } > android/keystore.properties
+          fi
+
+      - name: Build Android APK via Gradle
+        working-directory: android
+        run: |
+          set -euo pipefail
+          if [ "$BUILD_TYPE" = "release" ]; then
+            task="assembleRelease"
+          else
+            task="assembleDebug"
+          fi
+          args=("$task" "--no-daemon")
+          if [ "$TARGET_ABI" != "all" ]; then
+            args+=("-PreactNativeArchitectures=${TARGET_ABI}")
+          fi
+          gradle "${args[@]}"
+
+      - name: Clean up temporary signing files
+        if: always()
+        run: |
+          rm -f android/app/release.keystore android/keystore.properties
+
+      - name: Collect APKs and generate SHA256 checksums
+        id: collect
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          src_dir="android/app/build/outputs/apk/${BUILD_TYPE}"
+          out_dir="dist/apk"
+          mkdir -p "$out_dir"
+
+          shopt -s nullglob
+          apks=("${src_dir}"/*.apk)
+          if [ "${#apks[@]}" -eq 0 ]; then
+            echo "::error::未在 ${src_dir} 中找到 APK 产物"
+            exit 1
+          fi
+
+          for apk in "${apks[@]}"; do
+            base="$(basename "$apk")"
+            abi="${base#app-}"
+            abi="${abi%-${BUILD_TYPE}.apk}"
+            if [ "$abi" = "$base" ] || [ -z "$abi" ]; then
+              target="MusicFree-COUI17-v${version}-${base}"
+            elif [ "$BUILD_TYPE" = "release" ]; then
+              target="MusicFree-COUI17-v${version}-${abi}.apk"
+            else
+              target="MusicFree-COUI17-v${version}-${abi}-debug.apk"
+            fi
+            cp "$apk" "${out_dir}/${target}"
+          done
+
+          (cd "$out_dir" && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh "$out_dir"
+          cat "${out_dir}/SHA256SUMS.txt"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: musicfree-coui17-${{ env.BUILD_TYPE }}-${{ env.TARGET_ABI }}
+          path: dist/apk/*
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('coui17-v{0}-{1}', steps.collect.outputs.version, github.run_number) }}
+          name: MusicFree COUI17 v${{ steps.collect.outputs.version }} (${{ env.BUILD_TYPE }})
+          generate_release_notes: true
+          files: dist/apk/*

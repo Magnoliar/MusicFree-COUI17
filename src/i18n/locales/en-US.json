@@ -1665,6 +1665,9 @@
             "asc": "Prefer higher quality",
             "desc": "Prefer lower quality"
         },
+        "nasSync": {
+            "section": "NAS Hoarder Sync"
+        },
         "playback": {
             "section": "Playback",
             "autoPlayWhenAppStart": "Resume playback on launch",

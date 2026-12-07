@@ -9,6 +9,7 @@ import { CarSection } from '../components/CarSection';
 import { DownloadSection } from '../components/DownloadSection';
 import { InterfaceSection } from '../components/InterfaceSection';
 import { LyricSection } from '../components/LyricSection';
+import { NasSyncSection } from '../components/NasSyncSection';
 import { PermissionSection } from '../components/PermissionSection';
 import { PlaybackSection } from '../components/PlaybackSection';
 import { PlaylistHistorySection } from '../components/PlaylistHistorySection';
@@ -19,6 +20,7 @@ import type { PlainKey } from '@/i18n';
 import type { ComponentType } from 'react';
 
 export type SettingsSectionKey =
+    | 'nasSync'
     | 'playback'
     | 'download'
     | 'lyric'
@@ -58,6 +60,13 @@ export const PLAYBACK_SECTION: SettingsSection = {
  * 顺序即产品决策，别按字母重排
  */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
+    {
+        key: 'nasSync',
+        titleKey: 'settings.nasSync.section',
+        icon: 'database',
+        Component: NasSyncSection,
+        visible: true,
+    },
     PLAYBACK_SECTION,
     {
         key: 'download',

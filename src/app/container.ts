@@ -16,6 +16,8 @@ import { LocalMusic, provideLocalMusic } from '@/core/localMusic';
 import { Lyric, provideLyric } from '@/core/lyric';
 import { MediaLibrary, provideMediaLibrary } from '@/core/mediaLibrary';
 import { MediaMeta, provideMediaMeta } from '@/core/mediaMeta';
+import { NasHoarder, provideNasHoarder } from '@/core/nasHoarder';
+import { PlaybackRouter, providePlaybackRouter } from '@/core/playbackRouter';
 import { Player, providePlayer } from '@/core/player';
 import { Playlist, providePlaylist } from '@/core/playlist';
 import { PluginManager, providePluginManager } from '@/core/plugin';
@@ -63,16 +65,34 @@ export function assembleContainer(): void {
     // —— 主题：依赖 errorLog（偏好损坏时跳过文件清理并留痕）；同步读取持久偏好，文件对账由 bootstrap 后台启动 ——
     provideTheme(new Theme({ errorLog }));
 
-    // —— player：依赖 pluginManager、config 和 mediaMeta ——
-    const player = new Player({ pluginManager, config, mediaMeta });
+    // —— 混合播放优先级调度器：依赖 config 与 pluginManager ——
+    const playbackRouter = new PlaybackRouter({ config, pluginManager });
+    providePlaybackRouter(playbackRouter);
+
+    // —— 囤囤鼠后台入库引擎（纯轻指令模式，仅发 1 至 2 KB 参数由 NAS 自主抓取无损）——
+    const nasHoarder = new NasHoarder({ config, pluginManager });
+    provideNasHoarder(nasHoarder);
+
+    // —— player：依赖 pluginManager、config、mediaMeta 与 playbackRouter ——
+    const player = new Player({
+        pluginManager,
+        config,
+        mediaMeta,
+        playbackRouter,
+    });
     providePlayer(player);
 
     // —— history：仅依赖 config ——
     const history = new History({ config });
     provideHistory(history);
 
-    // —— playlist：依赖 config + errorLog（迁移 / 水合降级只留痕不提示）；setup() 由 bootstrap 调、跑迁移阶梯 ——
-    const playlist = new Playlist({ config, errorLog });
+    // —— playlist：依赖 config + errorLog，并接入囤囤鼠收藏与歌单入库触发 ——
+    const playlist = new Playlist({
+        config,
+        errorLog,
+        onMusicAdded: (playlistId, items) =>
+            nasHoarder.handlePlaylistAdded(playlistId, items),
+    });
     providePlaylist(playlist);
 
     // —— lyric：依赖 config（自动搜索）+ player（切歌 / 进度 / 取初值）+ pluginManager（取词）+ mediaMeta（手动偏移）——
@@ -121,6 +141,7 @@ export function assembleContainer(): void {
         pluginManager,
         localMusic,
         mediaMeta,
+        onEnqueued: items => nasHoarder.handleDownloadEnqueued(items),
     });
     provideDownload(download);
 

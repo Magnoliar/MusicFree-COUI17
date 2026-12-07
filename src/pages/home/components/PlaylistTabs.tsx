@@ -1,17 +1,20 @@
+/**
+ * 首页歌单分区切换栏（COUI 17 分段胶囊版）
+ */
 import { useNavigation } from '@react-navigation/native';
 import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { IconButton, iconButtonEdgeInset } from '@/components/ui/IconButton';
-import { Tabs } from '@/components/ui/Tabs';
 import { layout } from '@/design';
 import { useT } from '@/i18n';
+import { CouiSegmented } from '@/theme/coui17';
 import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
 import { promptImportMediaFromPlugins } from '@/widgets/overlays/importMedia';
 
 export type PlaylistTab = 'local' | 'starred';
 
-/** 歌单区头：本地 / 收藏 Tab + 新建 + 导入菜单；Tab 受控，当前态由 home 页持有 */
+/** ColorOS 17 歌单区头：分段胶囊切换本地与收藏歌单，右侧保留新建与批量导入入口 */
 export function PlaylistTabs({
     tab,
     onTab,
@@ -23,7 +26,7 @@ export function PlaylistTabs({
 }) {
     const t = useT();
     const navigation = useNavigation();
-    // ⋮ 菜单：批量管理（进歌单管理页，带当前 tab）+ 导入
+
     const openOverflowMenu = useCallback(() => {
         showActionSheetPanel({
             items: [
@@ -47,17 +50,23 @@ export function PlaylistTabs({
             ],
         });
     }, [t, tab, navigation]);
+
     return (
         <View style={styles.head}>
-            <Tabs
-                align="start"
-                items={[
-                    { key: 'local', label: t('home.playlists.local') },
-                    { key: 'starred', label: t('home.playlists.starred') },
-                ]}
-                value={tab}
-                onChange={onTab}
-            />
+            <View style={styles.segWrap}>
+                <CouiSegmented<PlaylistTab>
+                    compact
+                    value={tab}
+                    onChange={onTab}
+                    options={[
+                        { value: 'local', label: t('home.playlists.local') },
+                        {
+                            value: 'starred',
+                            label: t('home.playlists.starred'),
+                        },
+                    ]}
+                />
+            </View>
             <View style={styles.actions}>
                 <IconButton
                     icon="plus"
@@ -81,6 +90,10 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         paddingLeft: layout.screenGutter,
         paddingRight: iconButtonEdgeInset(layout.screenGutter),
+        gap: 12,
+    },
+    segWrap: {
+        width: 196,
     },
     actions: {
         flexDirection: 'row',

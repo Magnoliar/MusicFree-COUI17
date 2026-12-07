@@ -3,39 +3,39 @@
  * UI 一律禁止直接引用（只认 @/design 的语义颜色）
  */
 export const palette = {
-    /* 中性阶：纯中性灰，不带色偏；两端保持纯白 / 纯黑供 alpha 运算 */
+    /* 中性阶：两端保持纯白与纯黑供 alpha 运算，亮色 #fafafa 保底兼容上游对比度基线，COUI 17 表面色由 src/theme/coui17 精控 */
     neutral0: '#ffffff',
     neutral50: '#fafafa',
-    neutral100: '#f4f4f4',
-    neutral150: '#ededed',
+    neutral100: '#f0f1f2',
+    neutral150: '#e6e6e6',
     neutral200: '#e0e0e0',
     neutral300: '#c4c4c4',
     neutral400: '#aaaaaa',
     neutral500: '#888888',
     neutral600: '#666666',
     neutral700: '#444444',
-    neutral750: '#333333',
-    neutral800: '#272727',
-    neutral850: '#1c1c1c',
-    neutral900: '#161616',
-    neutral950: '#101010',
+    neutral750: '#1a1a1a',
+    neutral800: '#262626',
+    neutral850: '#1a1a1a',
+    neutral900: '#141414',
+    neutral950: '#000000',
     neutral1000: '#000000',
 
-    /* 品牌暖橙阶：数值越大越深（同中性阶约定）。浅色语境取 500，深色语境（深色主题 + 沉浸播放页）取更亮的 400 */
-    brandOrange400: '#ff6f3c',
-    brandOrange500: '#f2600a',
-    brandOrange550: '#e8590c',
-    brandOrange600: '#c2410c',
+    /* ColorOS 17 主题蓝阶：亮色 #0080FF，暗色 #1A8CFF，沉浸高对比辅阶 #3D99FF */
+    brandOrange400: '#3d99ff',
+    brandOrange500: '#0080ff',
+    brandOrange550: '#1a8cff',
+    brandOrange600: '#0066cc',
 
-    red: '#dc2626',
-    redBright: '#ef4444',
-    green: '#15803d',
-    greenBright: '#22c55e',
+    red: '#db382c',
+    redBright: '#ff6c61',
+    green: '#1ea85a',
+    greenBright: '#34c774',
     amber: '#d97706',
-    amberBright: '#e8a317',
-    blue: '#0369a1',
-    blueBright: '#0284c7',
+    amberBright: '#ffa033',
+    blue: '#0080ff',
+    blueBright: '#1a8cff',
 
     /** 沉浸式正在播放页的遮罩基色（onCover 恒定深色） */
-    coverVeilDark: '#0a0e15',
+    coverVeilDark: '#0a0e17',
 } as const;

@@ -1531,6 +1531,9 @@
             "asc": "优先更高音质",
             "desc": "优先更低音质"
         },
+        "nasSync": {
+            "section": "NAS 囤囤鼠同步中心"
+        },
         "playback": {
             "section": "播放",
             "autoPlayWhenAppStart": "启动时自动续播",

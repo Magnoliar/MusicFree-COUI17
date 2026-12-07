@@ -1,9 +1,13 @@
+/**
+ * 首页（COUI 17 视觉移植版）
+ * ColorOS 17 呼吸感大标题顶栏 + 搜索胶囊 + 超椭圆快捷宫格 + 分段歌单列表 + 底部双层毛玻璃悬浮胶囊
+ */
 import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { FlashList } from '@shopify/flash-list';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppBar } from '@/components/layout/AppBar';
 import { Screen } from '@/components/layout/Screen';
 import { showToast } from '@/components/overlay';
 import { ContentUnavailable } from '@/components/ui/ContentUnavailable';
@@ -17,6 +21,12 @@ import { layout, space } from '@/design';
 import { isCompactHeight } from '@/hooks/useCompactHeight';
 import { useT } from '@/i18n';
 import { stash } from '@/infra/stash';
+import {
+    CouiFloatingNav,
+    CouiTopBar,
+    useCouiTheme,
+    type CouiFloatingNavItem,
+} from '@/theme/coui17';
 import { mediaKey } from '@/utils/media';
 import { LocalPlaylistRow } from '@/widgets/LocalPlaylistRow';
 import { MediaRow } from '@/widgets/MediaRow';
@@ -30,10 +40,6 @@ import { SearchEntry } from './components/SearchEntry';
 
 import type { LocalPlaylist, StarredPlaylist } from '@/core/playlist';
 
-/**
- * 歌单区的行数据：本地歌单与收藏歌单用不同的行渲染（后者是插件媒体、带来源 Tag 与更全的副标题），
- * 故按 tab 分派成判别联合，仍喂给同一个 FlashList
- */
 type PlaylistRowItem =
     | {
           kind: 'local';
@@ -48,27 +54,20 @@ type PlaylistRowItem =
           onPress: () => void;
       };
 
-/**
- * 首页：AppBar（菜单 + 只读搜索入口）+ 单个 FlashList（入口网格 + 歌单 Tab 作 header、歌单行虚拟化）+ 底部 MusicBar
- * 首页是资料库页而非内容流：header 只有入口与 Tab，不订阅任何会变的数据，高度稳定
- * 宽屏下 header 与行都限宽 listContentMaxWidth 居中（同 MediaList），手机上不多包一层；
- * 矮窗（手机横屏）也不包——网格铺满 780dp 后四张入口卡由 2 × 2 收成一行，直接省下一整行
- * 抽屉在 app/navigation/HomeDrawer 外包（仅 Home 有抽屉）
- */
+/** ColorOS 17 风格主页面 */
 export default function HomeScreen() {
     const t = useT();
     const navigation = useNavigation();
+    const insets = useSafeAreaInsets();
+    const { colors, dimens, isDark } = useCouiTheme();
     const [tab, setTab] = useState<PlaylistTab>('local');
     const local = useLocalPlaylists();
     const starred = useStarredPlaylists();
     const { width, height } = useWindowDimensions();
-    // 只在真的过宽时才包一层：手机上恒等于原来的结构。
-    // 矮窗（手机横屏）例外——那里宽度是唯一的余量，限宽换来的留白反而让入口网格多占一行
+
     const constrain =
         width > layout.listContentMaxWidth && !isCompactHeight(height);
 
-    // 不 memo：行只携带 core 对象与导航回调，文案由行组件各自经 useT 订阅、切语言自行重渲；
-    // 本页自身也订阅 useT，故 tab / 歌单 / 语言变化时重渲，就地映射即按需重算
     const rows: PlaylistRowItem[] =
         tab === 'local'
             ? local.map(p => ({
@@ -82,7 +81,6 @@ export default function HomeScreen() {
                   kind: 'starred' as const,
                   key: mediaKey(p),
                   item: p,
-                  // 收藏（远程）歌单 → 插件详情页：DTO 存 stash、只传 ticket（同搜索结果入口）
                   onPress: () => {
                       const ticket = stash(p);
                       navigation.navigate('PluginPlaylistDetail', { ticket });
@@ -90,7 +88,9 @@ export default function HomeScreen() {
               }));
 
     const renderItem = useCallback(
-        ({ item }: { item: PlaylistRowItem }) => {
+        ({ item, index }: { item: PlaylistRowItem; index: number }) => {
+            const isFirst = index === 0;
+            const isLast = index === rows.length - 1;
             const row =
                 item.kind === 'starred' ? (
                     <MediaRow
@@ -101,17 +101,65 @@ export default function HomeScreen() {
                 ) : (
                     <LocalPlaylistRow item={item.item} onPress={item.onPress} />
                 );
+
+            const cardSlice = (
+                <View
+                    style={[
+                        styles.rowCardSlice,
+                        {
+                            backgroundColor: colors.surfaceContainer,
+                            borderTopLeftRadius: isFirst
+                                ? dimens.cardGroupCornerRadius
+                                : 0,
+                            borderTopRightRadius: isFirst
+                                ? dimens.cardGroupCornerRadius
+                                : 0,
+                            borderBottomLeftRadius: isLast
+                                ? dimens.cardGroupCornerRadius
+                                : 0,
+                            borderBottomRightRadius: isLast
+                                ? dimens.cardGroupCornerRadius
+                                : 0,
+                            borderColor: isDark
+                                ? colors.cardHairline
+                                : 'transparent',
+                            borderLeftWidth: isDark
+                                ? dimens.dividerHairline
+                                : 0,
+                            borderRightWidth: isDark
+                                ? dimens.dividerHairline
+                                : 0,
+                            borderTopWidth:
+                                isDark && isFirst ? dimens.dividerHairline : 0,
+                            borderBottomWidth:
+                                isDark && isLast ? dimens.dividerHairline : 0,
+                        },
+                    ]}
+                >
+                    {row}
+                    {!isLast ? (
+                        <View
+                            style={[
+                                styles.rowDivider,
+                                {
+                                    backgroundColor: colors.dividerLine,
+                                    height: dimens.dividerHairline,
+                                },
+                            ]}
+                        />
+                    ) : null}
+                </View>
+            );
+
             return constrain ? (
-                <View style={styles.constrained}>{row}</View>
+                <View style={styles.constrained}>{cardSlice}</View>
             ) : (
-                row
+                cardSlice
             );
         },
-        [constrain],
+        [constrain, rows.length, colors, dimens, isDark],
     );
 
-    // 新建本地歌单：输入名 → createLocalPlaylist；成功切本地 tab 让新歌单（反应式出现）可见，失败留面板重试
-    // setTab 放创建成功分支内：即便提交中面板被取消/返回关掉，已成功的写入仍切过去；提交前取消则不切
     const createPlaylist = useCallback(() => {
         showTextPromptPanel<string>({
             title: t('home.playlists.createPlaylist'),
@@ -132,37 +180,77 @@ export default function HomeScreen() {
         });
     }, [t]);
 
-    // EntryCards 自己限宽居中（网格要按限宽后的实测宽算列数），Tab 行在这里包
+    const navItems = useMemo<readonly CouiFloatingNavItem[]>(
+        () => [
+            {
+                key: 'home',
+                label: '音乐',
+                icon: 'house',
+                onPress: () => undefined,
+            },
+            {
+                key: 'discover',
+                label: '发现',
+                icon: 'flame',
+                onPress: () => navigation.navigate('RecommendPlaylists'),
+            },
+            {
+                key: 'library',
+                label: '曲库',
+                icon: 'database',
+                onPress: () => navigation.navigate('Settings'),
+            },
+        ],
+        [navigation],
+    );
+
     const tabs = (
         <PlaylistTabs tab={tab} onTab={setTab} onCreate={createPlaylist} />
     );
 
+    const navBottom = Math.max(insets.bottom, 10) + 6;
+    const miniPlayerLift = navBottom + dimens.floatingNavHeight + 10;
+
     return (
         <Screen edges={[]}>
-            <AppBar
-                leading={{
-                    icon: 'menu',
-                    label: t('home.a11y.openDrawer'),
-                    onPress: () =>
-                        navigation.dispatch(DrawerActions.openDrawer()),
-                }}
-                center={
-                    <SearchEntry
-                        onPress={() => navigation.navigate('SearchPage')}
-                    />
+            <CouiTopBar
+                title="音乐"
+                variant="large"
+                leadingIcon="menu"
+                leadingLabel={t('home.a11y.openDrawer')}
+                onLeadingPress={() =>
+                    navigation.dispatch(DrawerActions.openDrawer())
                 }
+                actions={[
+                    {
+                        key: 'search',
+                        icon: 'search',
+                        accessibilityLabel: t('common.search'),
+                        onPress: () => navigation.navigate('SearchPage'),
+                    },
+                    {
+                        key: 'settings',
+                        icon: 'settings',
+                        accessibilityLabel: t('settings.title'),
+                        onPress: () => navigation.navigate('Settings'),
+                    },
+                ]}
             />
             <View style={styles.list}>
                 <FlashList
                     data={rows}
                     keyExtractor={row => row.key}
-                    // 两类行结构不同，分池回收避免切 tab 时复用到不匹配的行
                     getItemType={row => row.kind}
                     renderItem={renderItem}
                     showsVerticalScrollIndicator={false}
                     contentContainerStyle={styles.content}
                     ListHeaderComponent={
                         <View style={styles.header}>
+                            <SearchEntry
+                                onPress={() =>
+                                    navigation.navigate('SearchPage')
+                                }
+                            />
                             <HomeEntries />
                             {constrain ? (
                                 <View style={styles.constrained}>{tabs}</View>
@@ -181,7 +269,15 @@ export default function HomeScreen() {
                     ListFooterComponent={<HomeBottomInset />}
                 />
             </View>
-            <MusicBar />
+            <View pointerEvents="box-none" style={styles.floatingDock}>
+                <MusicBar floatingOffset={miniPlayerLift} />
+                <View
+                    pointerEvents="box-none"
+                    style={[styles.floatingNavWrap, { bottom: navBottom }]}
+                >
+                    <CouiFloatingNav items={navItems} activeKey="home" />
+                </View>
+            </View>
         </Screen>
     );
 }
@@ -191,20 +287,38 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     content: {
-        paddingTop: space.md,
-        paddingBottom: space.xl,
+        paddingTop: 4,
+        paddingBottom: space.md,
     },
     header: {
-        gap: space.xl,
-        paddingBottom: space.sm,
+        gap: 16,
+        paddingBottom: 10,
     },
-    /** 宽屏下把行 / Tab 收窄居中；手机上这一层压根不会挂 */
     constrained: {
         width: '100%',
         maxWidth: layout.listContentMaxWidth,
         alignSelf: 'center',
     },
+    rowCardSlice: {
+        marginHorizontal: 16,
+        overflow: 'hidden',
+    },
+    rowDivider: {
+        marginLeft: 72,
+        marginRight: 16,
+    },
     empty: {
         paddingVertical: space['3xl'],
+    },
+    floatingDock: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+    },
+    floatingNavWrap: {
+        position: 'absolute',
+        left: 16,
+        right: 16,
     },
 });

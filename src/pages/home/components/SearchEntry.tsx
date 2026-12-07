@@ -1,42 +1,66 @@
-import { Pressable, StyleSheet } from 'react-native';
-import Animated from 'react-native-reanimated';
+/**
+ * 首页 COUI 17 搜索胶囊入口（40dp 高度，20dp 圆角）
+ */
+import { Pressable, StyleSheet, Text } from 'react-native';
+import Animated, {
+    useAnimatedStyle,
+    useSharedValue,
+    withSpring,
+} from 'react-native-reanimated';
 
-import { usePressAnimation } from '@/components/hooks/usePressAnimation';
 import { Icon } from '@/components/ui/Icon';
-import { Text } from '@/components/ui/Text';
-import { layout, radius, space, useColors } from '@/design';
 import { useT } from '@/i18n';
+import {
+    COUI_PRESS_SPRING,
+    COUI_RELEASE_SPRING,
+    useCouiTheme,
+} from '@/theme/coui17';
 
-/** 只读入口视觉高度（组件专属几何）：比 44 命中区略矮，外层 Pressable 擑满命中区 */
-const ENTRY_HEIGHT = 36;
-
-/** 只读搜索入口：外观似搜索框，点按进搜索页；44 命中区包 36 视觉胶囊 */
+/** ColorOS 17 只读搜索胶囊，点按进入聚合搜索页 */
 export function SearchEntry({ onPress }: { onPress: () => void }) {
     const t = useT();
-    const colors = useColors();
-    const { animatedStyle, onPressIn, onPressOut } = usePressAnimation(1);
+    const { colors, dimens, isDark } = useCouiTheme();
+    const scale = useSharedValue(1);
+
+    const animStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: scale.value }],
+    }));
+
     return (
         <Pressable
             onPress={onPress}
-            onPressIn={onPressIn}
-            onPressOut={onPressOut}
+            onPressIn={() => {
+                scale.value = withSpring(0.98, COUI_PRESS_SPRING);
+            }}
+            onPressOut={() => {
+                scale.value = withSpring(1, COUI_RELEASE_SPRING);
+            }}
             accessibilityRole="button"
             accessibilityLabel={t('home.searchPrompt')}
-            style={styles.touch}
+            style={styles.wrap}
         >
             <Animated.View
                 style={[
                     styles.pill,
-                    { backgroundColor: colors.surfaceVariant },
-                    animatedStyle,
+                    {
+                        height: dimens.searchPillHeight,
+                        borderRadius: dimens.searchPillRadius,
+                        backgroundColor: colors.surfaceContainer,
+                        borderWidth: isDark ? dimens.dividerHairline : 0,
+                        borderColor: isDark
+                            ? colors.cardHairline
+                            : 'transparent',
+                    },
+                    animStyle,
                 ]}
             >
                 <Icon name="search" size="sm" color="textSecondary" />
                 <Text
-                    size="md"
-                    color="textSecondary"
                     numberOfLines={1}
-                    style={styles.placeholder}
+                    style={[
+                        styles.placeholder,
+                        { color: colors.onSurfaceVariantSummary },
+                    ]}
                 >
                     {t('home.searchPrompt')}
                 </Text>
@@ -46,19 +70,18 @@ export function SearchEntry({ onPress }: { onPress: () => void }) {
 }
 
 const styles = StyleSheet.create({
-    touch: {
-        height: layout.hitTarget,
-        justifyContent: 'center',
+    wrap: {
+        paddingHorizontal: 16,
     },
     pill: {
         flexDirection: 'row',
         alignItems: 'center',
-        height: ENTRY_HEIGHT,
-        paddingHorizontal: space.md,
-        borderRadius: radius.full,
-        gap: space.sm,
+        paddingHorizontal: 14,
+        gap: 9,
     },
     placeholder: {
         flex: 1,
+        fontSize: 14,
+        lineHeight: 18,
     },
 });

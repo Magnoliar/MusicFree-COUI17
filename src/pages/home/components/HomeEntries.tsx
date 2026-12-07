@@ -1,61 +1,102 @@
+/**
+ * 首页 COUI 17 快捷宫格入口
+ * 展示红心收藏、本地音乐/歌单、NAS 囤囤鼠同步中心、以及榜单推荐快捷入口
+ */
 import { useNavigation } from '@react-navigation/native';
 import { Platform } from 'react-native';
 
 import { isDownloadSupported } from '@/core/download';
+import { useNasHoarderQueue } from '@/core/nasHoarder';
+import { useLocalPlaylists, useStarredPlaylists } from '@/core/playlist';
 import { useT } from '@/i18n';
 
-import { EntryCards } from './EntryCards';
+import { EntryCards, type EntryCardItem } from './EntryCards';
 import { HistoryEntryCard } from './HistoryEntryCard';
 
-import type { EntryCardItem } from './EntryCards';
-
-/**
- * 首页入口：「最近播放」通栏卡在上，类型入口网格在下；不分组、不带计数
- *
- * 最近播放是「时间」维度、其余是「来源 / 类型」维度，独占一行既表达这层差别，
- * 也让四张类型卡两列排满、不出末行孤卡（见 HistoryEntryCard）。
- * 类型顺序按使用频率：先「我的」（本地 / 下载），后「发现」（榜单 / 推荐歌单）；
- * 类型差异不靠区块标题表达——三到五张卡再一分，每组只剩一两张，页面就碎了。
- * 本地音乐与下载有平台条件（扫描设备音频与下载引擎目前只有 Android 有），不可用时不占位。
- * 类型卡纯导航、不订阅数据；只有最近播放卡订阅历史（副题），且高度恒定，header 高度不随数据变。
- */
+/** ColorOS 17 首页快捷宫格 */
 export function HomeEntries() {
     const t = useT();
     const navigation = useNavigation();
-    const items: EntryCardItem[] = [];
+    const localPlaylists = useLocalPlaylists();
+    const starredPlaylists = useStarredPlaylists();
+    const hoarderQueue = useNasHoarderQueue();
+
+    const favoriteSheet = localPlaylists.find(p => p.kind === 'favorite');
+    const favoriteCount = favoriteSheet?.musicCount ?? 0;
+    const totalPlaylistsCount = localPlaylists.length + starredPlaylists.length;
+    const nasCount = hoarderQueue.completedCount + hoarderQueue.activeCount;
+
+    const items: EntryCardItem[] = [
+        {
+            key: 'favorite',
+            label: '红心收藏',
+            icon: 'heart',
+            count: favoriteCount,
+            tone: 'danger',
+            a11yLabel: '打开红心收藏歌单',
+            onPress: () => {
+                if (favoriteSheet) {
+                    navigation.navigate('PlaylistDetail', {
+                        id: favoriteSheet.id,
+                    });
+                } else {
+                    navigation.navigate('History');
+                }
+            },
+        },
+        {
+            key: 'nasHoarder',
+            label: '最近入库',
+            icon: 'database',
+            count: nasCount,
+            tone: 'success',
+            a11yLabel: '打开 NAS 囤囤鼠同步中心',
+            onPress: () => navigation.navigate('Settings'),
+        },
+    ];
+
     if (Platform.OS === 'android') {
         items.push({
             key: 'localMusic',
             label: t('localMusic.title'),
             icon: 'folder-open',
+            count: localPlaylists.length,
+            tone: 'primary',
             a11yLabel: t('home.a11y.openLocalMusic'),
             onPress: () => navigation.navigate('LocalMusic'),
         });
+    } else {
+        items.push({
+            key: 'topList',
+            label: t('topList.title'),
+            icon: 'trophy',
+            count: totalPlaylistsCount,
+            tone: 'primary',
+            a11yLabel: t('home.a11y.openTopList'),
+            onPress: () => navigation.navigate('TopList'),
+        });
     }
+
     if (isDownloadSupported) {
         items.push({
             key: 'downloadManager',
             label: t('downloadManager.title'),
             icon: 'download',
+            count: totalPlaylistsCount,
+            tone: 'neutral',
             a11yLabel: t('home.a11y.openDownloadManager'),
             onPress: () => navigation.navigate('DownloadManager'),
         });
-    }
-    items.push(
-        {
-            key: 'topList',
-            label: t('topList.title'),
-            icon: 'trophy',
-            a11yLabel: t('home.a11y.openTopList'),
-            onPress: () => navigation.navigate('TopList'),
-        },
-        {
+    } else {
+        items.push({
             key: 'recommend',
             label: t('recommendPlaylists.title'),
             icon: 'flame',
+            tone: 'neutral',
             a11yLabel: t('home.a11y.openRecommendPlaylists'),
             onPress: () => navigation.navigate('RecommendPlaylists'),
-        },
-    );
+        });
+    }
+
     return <EntryCards featured={<HistoryEntryCard />} items={items} />;
 }
