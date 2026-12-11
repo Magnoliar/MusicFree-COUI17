@@ -4,7 +4,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { Text } from '@/components/ui/Text';
-import { space } from '@/design';
+import { space, useColors } from '@/design';
 import { useContentGutter } from '@/hooks/useContentColumn';
 import { useT } from '@/i18n';
 import { showConfirmDialog } from '@/widgets/overlays/ConfirmDialog';
@@ -22,6 +22,7 @@ export function SearchHistorySection({
     onPick: (query: string) => void;
 }) {
     const t = useT();
+    const colors = useColors();
     const history = useSearchHistory();
     const clear = useCallback(async () => {
         const ok = await showConfirmDialog({
@@ -41,7 +42,7 @@ export function SearchHistorySection({
     return (
         <View style={gutter ? [styles.root, gutter] : styles.root}>
             <View style={styles.header}>
-                <Text size="md" weight="bold">
+                <Text size="sm" weight="medium" color="textSecondary">
                     {t('search.history')}
                 </Text>
                 <Button
@@ -53,28 +54,35 @@ export function SearchHistorySection({
                     {t('common.clear')}
                 </Button>
             </View>
-            <ScrollView
-                style={styles.scroll}
-                contentContainerStyle={styles.chips}
-                keyboardShouldPersistTaps="handled"
-                automaticallyAdjustKeyboardInsets
+            <View
+                style={[
+                    styles.historyCard,
+                    { backgroundColor: colors.surface },
+                ]}
             >
-                {history.map(query => (
-                    <Chip
-                        key={query}
-                        label={query}
-                        onPress={() => onPick(query)}
-                        accessibilityLabel={t('search.a11y.searchHistory', {
-                            query,
-                        })}
-                        onRemove={() => removeSearchHistory(query)}
-                        removeAccessibilityLabel={t(
-                            'search.a11y.removeSearchHistory',
-                            { query },
-                        )}
-                    />
-                ))}
-            </ScrollView>
+                <ScrollView
+                    style={styles.scroll}
+                    contentContainerStyle={styles.chips}
+                    keyboardShouldPersistTaps="handled"
+                    automaticallyAdjustKeyboardInsets
+                >
+                    {history.map(query => (
+                        <Chip
+                            key={query}
+                            label={query}
+                            onPress={() => onPick(query)}
+                            accessibilityLabel={t('search.a11y.searchHistory', {
+                                query,
+                            })}
+                            onRemove={() => removeSearchHistory(query)}
+                            removeAccessibilityLabel={t(
+                                'search.a11y.removeSearchHistory',
+                                { query },
+                            )}
+                        />
+                    ))}
+                </ScrollView>
+            </View>
         </View>
     );
 }
@@ -95,8 +103,12 @@ const styles = StyleSheet.create({
         /** 右端 ghost Button 自带的水平内距已等于内容线，抵掉容器这侧内距免叠加 */
         marginRight: -space.lg,
     },
+    historyCard: {
+        borderRadius: 24,
+        padding: space.md,
+    },
     scroll: {
-        flex: 1,
+        maxHeight: 280,
     },
     /**
      * rowGap 需 ≥ Chip 纵向 hitSlop 之和避免相邻行命中区重叠，且大于 columnGap 使 wrap 网格按行可扫读

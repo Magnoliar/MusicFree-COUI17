@@ -1,36 +1,26 @@
+/**
+ * 集合详情与曲库双胶囊操作条（COUI 17 升级版）
+ * 主色「播放全部」胶囊 + 玻璃「随机播放」胶囊 + 排序 / 批量管理
+ */
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { IconButton, iconButtonEdgeInset } from '@/components/ui/IconButton';
+import { IconButton } from '@/components/ui/IconButton';
 import { Text } from '@/components/ui/Text';
-import { player } from '@/core/player';
-import {
-    borderWidth,
-    layout,
-    opacity,
-    radius,
-    space,
-    useColors,
-} from '@/design';
+import { player, RepeatMode } from '@/core/player';
+import { opacity, space, useColors } from '@/design';
 import { useT } from '@/i18n';
 
 import type { MusicItem } from '@/types';
 
-/** 主动作圆点直径：明显小于 sm 控件档，免在 44 行内过重；内含 sm 图标后四周留白 6 */
-const PLAY_DOT_SIZE = 28;
-
 interface PlayAllBarProps {
-    /** 曲目列表：派生曲数 + 全部播放（内部 player.playAll） */
     musicList: readonly MusicItem[];
-    /** 有 → 渲染排序；缺省不渲染 */
     onSort?(): void;
-    /** 有 → 渲染批量管理 */
     onMultiSelect?(): void;
-    /** 排序置灰（degraded 只读时） */
     sortDisabled?: boolean;
 }
 
-/** 全部播放操作条：▶ 全部播放 · N 首（主、内部 player.playAll）+ 排序 / 批量管理（纯图标，按 prop 有无渲染）；跨页共享 */
+/** 全部播放 + 随机播放双胶囊操作条 */
 export function PlayAllBar({
     musicList,
     onSort,
@@ -40,8 +30,17 @@ export function PlayAllBar({
     const t = useT();
     const colors = useColors();
     const count = musicList.length;
+
+    const handleShuffle = async () => {
+        if (count === 0) {
+            return;
+        }
+        await player.setRepeatMode(RepeatMode.Shuffle).catch(() => {});
+        await player.playAll(musicList).catch(() => {});
+    };
+
     return (
-        <View style={[styles.bar, { borderColor: colors.border }]}>
+        <View style={styles.bar}>
             <Pressable
                 onPress={() => player.playAll(musicList).catch(() => {})}
                 accessibilityRole="button"
@@ -50,45 +49,58 @@ export function PlayAllBar({
                     { count },
                 )}`}
                 style={({ pressed }) => [
-                    styles.trigger,
+                    styles.primaryPill,
+                    { backgroundColor: colors.primary },
                     pressed ? styles.pressed : null,
                 ]}
             >
-                <View
-                    style={[
-                        styles.playDot,
-                        { backgroundColor: colors.primary },
-                    ]}
-                >
-                    <Icon name="play" size="xs" color="onPrimary" />
-                </View>
+                <Icon name="play" size="xs" color="onPrimary" />
                 <Text
-                    size="md"
+                    size="sm"
                     weight="bold"
+                    color="onPrimary"
                     numberOfLines={1}
-                    style={styles.label}
                 >
-                    {t('playAllBar.playAll')}
-                    <Text size="md" weight="medium" color="textSecondary">
-                        {` · ${t('media.songCount', { count })}`}
-                    </Text>
+                    {`${t('playAllBar.playAll')} ${count}`}
                 </Text>
             </Pressable>
-            {onSort ? (
-                <IconButton
-                    icon="arrow-up-down"
-                    accessibilityLabel={t('playAllBar.a11y.sort')}
-                    onPress={onSort}
-                    disabled={sortDisabled}
-                />
-            ) : null}
-            {onMultiSelect ? (
-                <IconButton
-                    icon="list-checks"
-                    accessibilityLabel={t('playAllBar.a11y.batchManage')}
-                    onPress={onMultiSelect}
-                />
-            ) : null}
+
+            <Pressable
+                onPress={handleShuffle}
+                accessibilityRole="button"
+                accessibilityLabel="随机播放"
+                style={({ pressed }) => [
+                    styles.secondaryPill,
+                    {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                    },
+                    pressed ? styles.pressed : null,
+                ]}
+            >
+                <Icon name="shuffle" size="xs" color="text" />
+                <Text size="sm" weight="medium" numberOfLines={1}>
+                    随机播放
+                </Text>
+            </Pressable>
+
+            <View style={styles.tools}>
+                {onSort ? (
+                    <IconButton
+                        icon="arrow-up-down"
+                        accessibilityLabel={t('playAllBar.a11y.sort')}
+                        onPress={onSort}
+                        disabled={sortDisabled}
+                    />
+                ) : null}
+                {onMultiSelect ? (
+                    <IconButton
+                        icon="list-checks"
+                        accessibilityLabel={t('playAllBar.a11y.batchManage')}
+                        onPress={onMultiSelect}
+                    />
+                ) : null}
+            </View>
         </View>
     );
 }
@@ -97,34 +109,36 @@ const styles = StyleSheet.create({
     bar: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: space.xs,
-        paddingLeft: layout.screenGutter,
-        /** 右端是 44 命中壳的 IconButton，外推一个壳内留白让图标本体落在内容线上 */
-        paddingRight: iconButtonEdgeInset(layout.screenGutter),
-        /** 上下等距：条无自身底色，与上方内容的分隔也由这段内缩承担，不再额外加 marginTop */
-        paddingVertical: space.xs,
-        borderBottomWidth: borderWidth.hairline,
+        gap: space.sm,
+        paddingHorizontal: 16,
+        paddingVertical: 8,
     },
-    trigger: {
+    primaryPill: {
         flex: 1,
+        height: 40,
+        borderRadius: 20,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: space.sm,
-        minHeight: layout.hitTarget,
-        borderRadius: radius.md,
+        justifyContent: 'center',
+        gap: 6,
+        paddingHorizontal: 14,
     },
-    /** 主色实心圆点：整条上唯一的主动作标记，与右端图标工具拉开层级 */
-    playDot: {
-        width: PLAY_DOT_SIZE,
-        height: PLAY_DOT_SIZE,
-        borderRadius: radius.full,
+    secondaryPill: {
+        flex: 1,
+        height: 40,
+        borderRadius: 20,
+        borderWidth: 0.5,
+        flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
+        gap: 6,
+        paddingHorizontal: 14,
+    },
+    tools: {
+        flexDirection: 'row',
+        alignItems: 'center',
     },
     pressed: {
         opacity: opacity.pressed,
-    },
-    label: {
-        flex: 1,
     },
 });

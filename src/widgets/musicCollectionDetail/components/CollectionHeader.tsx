@@ -219,7 +219,7 @@ export function CollectionHeader({
                                 color="textSecondary"
                                 numberOfLines={1}
                             >
-                                {details.join(' · ')}
+                                {details.join(' | ')}
                             </Text>
                         ) : null}
                     </View>

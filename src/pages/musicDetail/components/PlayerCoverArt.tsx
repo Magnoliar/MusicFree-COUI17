@@ -28,10 +28,10 @@ export function PlayerCoverArt({
     const playbackState = usePlaybackState();
     const isPlaying = playbackState === PlaybackState.Playing;
 
-    const scale = useSharedValue(isPlaying ? 1 : 0.93);
+    const scale = useSharedValue(isPlaying ? 1 : 0.87);
 
     useEffect(() => {
-        scale.value = withSpring(isPlaying ? 1 : 0.93, COUI_COVER_SPRING);
+        scale.value = withSpring(isPlaying ? 1 : 0.87, COUI_COVER_SPRING);
     }, [isPlaying, scale]);
 
     const animatedStyle = useAnimatedStyle(() => ({

@@ -85,10 +85,19 @@ interface MusicBarProps {
     floatingOffset?: number;
     /** 来自页面级 BlurTargetView 的模糊采集目标 */
     blurTarget?: RefObject<ViewInstance | null>;
+    /** 48dp 超薄紧凑态（用于与 COBO 滚动折叠 Dock 搭配） */
+    compact?: boolean;
+    /** 是否处于下滑折叠收起态（自动隐匿并让出左下角封面球） */
+    collapsed?: boolean;
 }
 
 /** 迷你悬浮毛玻璃播放胶囊 */
-export function MusicBar({ floatingOffset = 0, blurTarget }: MusicBarProps) {
+export function MusicBar({
+    floatingOffset = 0,
+    blurTarget,
+    compact = false,
+    collapsed = false,
+}: MusicBarProps) {
     const t = useT();
     const { colors, isDark } = useCouiTheme();
     const insets = useSafeAreaInsets();
@@ -102,10 +111,26 @@ export function MusicBar({ floatingOffset = 0, blurTarget }: MusicBarProps) {
     const translateX = useSharedValue(0);
     const mainWidth = useSharedValue(0);
     const canSkipShared = useSharedValue(canSkip);
+    const collapseProgress = useSharedValue(collapsed ? 1 : 0);
 
     useEffect(() => {
         canSkipShared.value = canSkip;
     }, [canSkip, canSkipShared]);
+
+    useEffect(() => {
+        collapseProgress.value = withSpring(collapsed ? 1 : 0, {
+            damping: 24,
+            stiffness: 260,
+        });
+    }, [collapsed, collapseProgress]);
+
+    const collapseAnim = useAnimatedStyle(() => ({
+        opacity: 1 - collapseProgress.value,
+        transform: [
+            { translateY: collapseProgress.value * 26 },
+            { scale: 1 - collapseProgress.value * 0.08 },
+        ],
+    }));
 
     const openDetail = useCallback(
         () => navigation.navigate('MusicDetail'),
@@ -212,16 +237,18 @@ export function MusicBar({ floatingOffset = 0, blurTarget }: MusicBarProps) {
     const bottomSpace =
         floatingOffset > 0 ? floatingOffset : Math.max(insets.bottom, 10) + 6;
 
-    const miniHeight = 54;
-    const miniRadius = 27;
+    const miniHeight = compact ? 48 : 54;
+    const miniRadius = compact ? 24 : 27;
+    const coverSize = compact ? 34 : COVER;
 
     return (
-        <View
-            pointerEvents="box-none"
+        <Animated.View
+            pointerEvents={collapsed ? 'none' : 'box-none'}
             style={[
                 styles.dockOuter,
                 { paddingBottom: bottomSpace },
                 rowLayout,
+                collapseAnim,
             ]}
         >
             <CouiGlassSurface
@@ -274,8 +301,8 @@ export function MusicBar({ floatingOffset = 0, blurTarget }: MusicBarProps) {
                             <MediaCover
                                 source={current.artwork}
                                 fallbackIcon="disc-3"
-                                radius={10}
-                                size={COVER}
+                                radius={compact ? 9 : 10}
+                                size={coverSize}
                             />
                             <View style={styles.textCol}>
                                 <RNText
@@ -329,15 +356,17 @@ export function MusicBar({ floatingOffset = 0, blurTarget }: MusicBarProps) {
                             }
                         }}
                     />
-                    <IconButton
-                        icon="list-music"
-                        accessibilityLabel={t('musicBar.a11y.queue')}
-                        onPress={openQueue}
-                    />
+                    {compact ? null : (
+                        <IconButton
+                            icon="list-music"
+                            accessibilityLabel={t('musicBar.a11y.queue')}
+                            onPress={openQueue}
+                        />
+                    )}
                 </View>
                 <MiniCapsuleProgress />
             </CouiGlassSurface>
-        </View>
+        </Animated.View>
     );
 }
 

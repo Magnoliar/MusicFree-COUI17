@@ -1,6 +1,6 @@
 /**
- * COUI 17 「发现」主视图（集成 每日定制 50 首 | 场景电台 | 歌单榜单）
- * 对接 NAS 双路推荐中枢（Embeat 声学协同 + AI 大模型策展 + 自家曲库遗珠）
+ * COUI 17 「此刻」旗舰首屏（每日拼贴英雄卡 + 继续聆听画廊 + 场景漫游 + 每日 50 首列表）
+ * 支持向下滚动平滑触发底部悬浮播条折叠为左下封面播放球
  */
 import { FlashList } from '@shopify/flash-list';
 import { useCallback, useEffect, useState } from 'react';
@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 
 import { showToast } from '@/components/overlay';
-import { Icon } from '@/components/ui/Icon';
 import {
     fetchDailyRecommendations,
     refreshDailyRecommendations,
@@ -25,20 +24,25 @@ import { layout } from '@/design';
 import { CouiCard, CouiSegmented, useCouiTheme } from '@/theme/coui17';
 
 import { DiscoverExploreView, DiscoverMoodView } from './DiscoverSubViews';
+import { useScrollCollapse } from './hooks/useScrollCollapse';
+import { ContinueListeningRow, ListenNowHeroCard } from './ListenNowHeroCard';
 import { RecommendCustomizeSheet } from './RecommendCustomizeSheet';
 import { RecommendTrackRow } from './RecommendTrackRow';
 
 type DiscoverSubTab = 'daily' | 'mood' | 'explore';
 
-/** ColorOS 17 风格发现页 */
+/** ColorOS 17 「此刻」默认首屏 */
 export function HomeDiscoverPane({
     bottomPad,
     topContentPad,
+    onScrollCollapse,
 }: {
     bottomPad: number;
     topContentPad: number;
+    onScrollCollapse?: (collapsed: boolean) => void;
 }) {
     const { colors } = useCouiTheme();
+    const handleScroll = useScrollCollapse(onScrollCollapse);
 
     const [subTab, setSubTab] = useState<DiscoverSubTab>('daily');
     const [daily, setDaily] = useState<DailyRecommendResponse | null>(null);
@@ -62,7 +66,7 @@ export function HomeDiscoverPane({
             setErrorMsg(
                 err instanceof Error
                     ? err.message
-                    : '无法连接 NAS 推荐中枢，请先在我的页或设置核对地址与令牌',
+                    : '无法连接 NAS 推荐中枢，请核对设置中的内/外网地址与令牌',
             );
         } finally {
             setLoading(false);
@@ -125,12 +129,13 @@ export function HomeDiscoverPane({
     const segmentedHeader = (
         <View style={styles.segHeader}>
             <CouiSegmented<DiscoverSubTab>
+                compact
                 value={subTab}
                 onChange={setSubTab}
                 options={[
-                    { value: 'daily', label: '每日推荐' },
-                    { value: 'mood', label: '场景电台' },
-                    { value: 'explore', label: '歌单榜单' },
+                    { value: 'daily', label: '每日定制' },
+                    { value: 'mood', label: '场景漫游' },
+                    { value: 'explore', label: '广场榜单' },
                 ]}
             />
         </View>
@@ -165,6 +170,8 @@ export function HomeDiscoverPane({
             <FlashList
                 data={tracks}
                 keyExtractor={item => item.id}
+                onScroll={handleScroll}
+                scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={{
                     paddingTop: topContentPad,
@@ -173,119 +180,25 @@ export function HomeDiscoverPane({
                 ListHeaderComponent={
                     <View style={styles.dailyHeader}>
                         {segmentedHeader}
-                        <CouiCard padding={16}>
-                            <View style={styles.heroTop}>
-                                <View style={styles.heroInfo}>
-                                    <Text
-                                        style={[
-                                            styles.heroTitle,
-                                            { color: colors.onSurface },
-                                        ]}
-                                    >
-                                        {daily?.scenarioPrompt
-                                            ? '场景定制电台'
-                                            : `每日定制 ${
-                                                  daily?.count ?? 50
-                                              } 首`}
-                                    </Text>
-                                    <Text
-                                        numberOfLines={2}
-                                        style={[
-                                            styles.heroSub,
-                                            {
-                                                color: colors.onSurfaceSecondary,
-                                            },
-                                        ]}
-                                    >
-                                        {daily?.scenarioPrompt
-                                            ? daily.scenarioPrompt
-                                            : `${
-                                                  daily?.dateKey ?? '今日'
-                                              } | 遗珠 ${
-                                                  daily?.breakdown.nas_gem ?? 0
-                                              } | 声学 ${
-                                                  daily?.breakdown.embeat ?? 0
-                                              } | AI ${
-                                                  daily?.breakdown.llm ?? 0
-                                              }`}
-                                    </Text>
-                                </View>
-                                <Pressable
-                                    onPress={() => setCustomizeOpen(true)}
-                                    style={[
-                                        styles.gearBtn,
-                                        {
-                                            backgroundColor:
-                                                colors.secondaryContainer,
-                                        },
-                                    ]}
-                                >
-                                    <Icon
-                                        name="sliders-vertical"
-                                        size="sm"
-                                        color="text"
-                                    />
-                                </Pressable>
-                            </View>
-                            <View style={styles.heroActions}>
-                                <Pressable
-                                    onPress={() => playTrackAt(0)}
-                                    disabled={tracks.length === 0}
-                                    style={[
-                                        styles.heroPrimaryBtn,
-                                        { backgroundColor: colors.primary },
-                                    ]}
-                                >
-                                    <Icon
-                                        name="play"
-                                        size="sm"
-                                        color={colors.onPrimary}
-                                    />
-                                    <Text
-                                        style={[
-                                            styles.btnBold13,
-                                            { color: colors.onPrimary },
-                                        ]}
-                                    >
-                                        播放全部
-                                    </Text>
-                                </Pressable>
-                                <Pressable
-                                    onPress={() => runScenario('')}
-                                    disabled={refreshing}
-                                    style={[
-                                        styles.heroGhostBtn,
-                                        {
-                                            backgroundColor:
-                                                colors.secondaryContainer,
-                                        },
-                                    ]}
-                                >
-                                    {refreshing ? (
-                                        <ActivityIndicator
-                                            size="small"
-                                            color={colors.onSurface}
-                                        />
-                                    ) : (
-                                        <>
-                                            <Icon
-                                                name="refresh-cw"
-                                                size="sm"
-                                                color="text"
-                                            />
-                                            <Text
-                                                style={[
-                                                    styles.btnBold13,
-                                                    { color: colors.onSurface },
-                                                ]}
-                                            >
-                                                换一批
-                                            </Text>
-                                        </>
-                                    )}
-                                </Pressable>
-                            </View>
-                        </CouiCard>
+                        <ListenNowHeroCard
+                            daily={daily}
+                            tracks={tracks}
+                            refreshing={refreshing}
+                            onPlayAll={() => playTrackAt(0)}
+                            onRefresh={() => runScenario('')}
+                            onOpenCustomize={() => setCustomizeOpen(true)}
+                        />
+                        <ContinueListeningRow />
+                        {tracks.length > 0 ? (
+                            <Text
+                                style={[
+                                    styles.listHeading,
+                                    { color: colors.onSurface },
+                                ]}
+                            >
+                                今日精选曲目
+                            </Text>
+                        ) : null}
                         {loading ? (
                             <View style={styles.stateBox}>
                                 <ActivityIndicator color={colors.primary} />
@@ -363,51 +276,21 @@ export function HomeDiscoverPane({
 const styles = StyleSheet.create({
     flexOne: { flex: 1 },
     segHeader: {
-        paddingHorizontal: 16,
-        marginBottom: 4,
+        paddingHorizontal: 18,
     },
     dailyHeader: {
         paddingHorizontal: layout.screenGutter,
-        gap: 12,
-        paddingBottom: 12,
+        gap: 14,
+        paddingBottom: 10,
     },
-    heroTop: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 12,
-    },
-    heroInfo: { flex: 1, gap: 4 },
-    heroTitle: { fontSize: 19, fontWeight: '700' },
-    heroSub: { fontSize: 12, lineHeight: 17 },
-    gearBtn: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    heroActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
-    heroPrimaryBtn: {
-        flex: 1,
-        height: 40,
-        borderRadius: 20,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-    },
-    heroGhostBtn: {
-        height: 40,
-        paddingHorizontal: 18,
-        borderRadius: 20,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
+    listHeading: {
+        fontSize: 16,
+        fontWeight: '700',
+        paddingHorizontal: 2,
+        marginTop: 2,
     },
     btnBold13: { fontWeight: '600', fontSize: 13 },
-    stateBox: { paddingVertical: 32, alignItems: 'center' },
+    stateBox: { paddingVertical: 28, alignItems: 'center' },
     stateHint: { marginTop: 8, fontSize: 13 },
     errTitle: { fontSize: 14, fontWeight: '600' },
     errMsg: { fontSize: 12, marginTop: 6 },

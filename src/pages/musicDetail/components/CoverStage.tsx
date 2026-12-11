@@ -22,6 +22,7 @@ import {
     type PlaybackPriorityStrategy,
 } from '@/core/playbackRouter';
 import { useCurrentMusic } from '@/core/player';
+import { playlist, useIsFavorite } from '@/core/playlist';
 import { fontSize, lineHeightMultiplier, space } from '@/design';
 import {
     CouiCard,
@@ -29,6 +30,7 @@ import {
     CouiSheet,
     useCouiTheme,
 } from '@/theme/coui17';
+import { showMusicItemOptionsPanel } from '@/widgets/overlays/MusicItemOptionsPanel';
 
 import { PlayerCoverArt } from './PlayerCoverArt';
 
@@ -44,6 +46,8 @@ interface CoverStageProps {
     platform?: string;
     maxSize?: number;
 }
+
+const NO_REF = { platform: '', id: '' };
 
 const QUALITY_TEXT: Record<string, string> = {
     super: 'FLAC',
@@ -67,6 +71,7 @@ export const CoverStage = memo(function CoverStageBase({
     const nasStatus = useTrackNasStatus(
         current ? { platform: current.platform, id: current.id } : null,
     );
+    const isFav = useIsFavorite(current ?? NO_REF);
     const [routeSheetVisible, setRouteSheetVisible] = useState(false);
 
     const [box, setBox] = useState({ w: 0, h: 0 });
@@ -160,6 +165,49 @@ export const CoverStage = memo(function CoverStageBase({
                         color="coverTextSecondary"
                     />
                 </Pressable>
+                {current ? (
+                    <Pressable
+                        onPress={handleQuickHoard}
+                        accessibilityRole="button"
+                        accessibilityLabel={inNas ? '已落盘 NAS' : '入库 NAS'}
+                        style={({ pressed }) => [
+                            styles.hoardPill,
+                            {
+                                backgroundColor: inNas
+                                    ? 'rgba(52, 199, 116, 0.20)'
+                                    : 'rgba(255, 255, 255, 0.13)',
+                                borderColor: inNas
+                                    ? 'rgba(52, 199, 116, 0.42)'
+                                    : 'rgba(255, 255, 255, 0.22)',
+                            },
+                            pressed ? styles.pillPressed : null,
+                        ]}
+                    >
+                        <Icon
+                            name={
+                                inNas
+                                    ? 'check'
+                                    : nasStatus === 'syncing'
+                                    ? 'refresh-cw'
+                                    : 'database'
+                            }
+                            size="xs"
+                            color={inNas ? 'success' : 'coverText'}
+                        />
+                        <RNText
+                            style={[
+                                styles.hoardPillText,
+                                { color: inNas ? colors.success : '#FFFFFF' },
+                            ]}
+                        >
+                            {inNas
+                                ? '已落盘'
+                                : nasStatus === 'syncing'
+                                ? '同步中'
+                                : '存 NAS'}
+                        </RNText>
+                    </Pressable>
+                ) : null}
             </View>
 
             <View style={styles.artArea} onLayout={onArtLayout}>
@@ -194,53 +242,46 @@ export const CoverStage = memo(function CoverStageBase({
                     </View>
 
                     {current ? (
-                        <Pressable
-                            onPress={handleQuickHoard}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                                inNas ? '已落盘 NAS' : '立刻入库 NAS'
-                            }
-                            style={({ pressed }) => [
-                                styles.hoardPill,
-                                {
-                                    backgroundColor: inNas
-                                        ? 'rgba(52, 199, 116, 0.22)'
-                                        : 'rgba(255, 255, 255, 0.14)',
-                                    borderColor: inNas
-                                        ? 'rgba(52, 199, 116, 0.42)'
-                                        : 'rgba(255, 255, 255, 0.20)',
-                                },
-                                pressed ? styles.pillPressed : null,
-                            ]}
-                        >
-                            <Icon
-                                name={
-                                    inNas
-                                        ? 'check'
-                                        : nasStatus === 'syncing'
-                                        ? 'refresh-cw'
-                                        : 'database'
+                        <View style={styles.metaCircleActions}>
+                            <Pressable
+                                onPress={() => {
+                                    playlist
+                                        .toggleFavorite(current)
+                                        .catch(() => {
+                                            showToast('收藏操作失败', {
+                                                type: 'error',
+                                            });
+                                        });
+                                }}
+                                accessibilityLabel={
+                                    isFav ? '取消红心收藏' : '红心收藏'
                                 }
-                                size="xs"
-                                color={inNas ? 'success' : 'coverText'}
-                            />
-                            <RNText
-                                style={[
-                                    styles.hoardPillText,
-                                    {
-                                        color: inNas
-                                            ? colors.success
-                                            : '#FFFFFF',
-                                    },
-                                ]}
+                                style={styles.metaGlassBtn}
                             >
-                                {inNas
-                                    ? '已落盘'
-                                    : nasStatus === 'syncing'
-                                    ? '同步中'
-                                    : '入库 NAS'}
-                            </RNText>
-                        </Pressable>
+                                <Icon
+                                    name={isFav ? 'heart-filled' : 'heart'}
+                                    size="md"
+                                    color={isFav ? 'danger' : 'coverText'}
+                                />
+                            </Pressable>
+                            <Pressable
+                                onPress={() =>
+                                    showMusicItemOptionsPanel({
+                                        item: current,
+                                        source: { kind: 'generic' },
+                                        showPlaybackRate: true,
+                                    })
+                                }
+                                accessibilityLabel="曲目更多选项"
+                                style={styles.metaGlassBtn}
+                            >
+                                <Icon
+                                    name="ellipsis-vertical"
+                                    size="md"
+                                    color="coverText"
+                                />
+                            </Pressable>
+                        </View>
                     ) : null}
                 </View>
             </View>
@@ -298,9 +339,28 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     routeBar: {
+        flexDirection: 'row',
         alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
         paddingTop: 2,
         paddingBottom: 8,
+    },
+    metaCircleActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        marginTop: 2,
+    },
+    metaGlassBtn: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: 'rgba(255, 255, 255, 0.14)',
+        borderWidth: 0.5,
+        borderColor: 'rgba(255, 255, 255, 0.22)',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     routePill: {
         flexDirection: 'row',
@@ -358,11 +418,10 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 5,
-        height: 32,
-        paddingHorizontal: 11,
-        borderRadius: 16,
+        height: 28,
+        paddingHorizontal: 10,
+        borderRadius: 14,
         borderWidth: 0.5,
-        marginTop: 2,
         flexShrink: 0,
     },
     hoardPillText: {

@@ -167,6 +167,8 @@ export interface ConfigSchema {
     'nas.hoardOnPlay80': boolean;
     /** 入库时优先解析最高无损音质直链 */
     'nas.preferLosslessForNas': boolean;
+    /** 底部主导航默认启动首屏：discover=此刻，library=曲库，me=我的 */
+    'interface.defaultHomeTab': 'discover' | 'library' | 'me';
 }
 
 export type ConfigKey = keyof ConfigSchema;
@@ -257,6 +259,7 @@ export const configDefaults: Partial<ConfigSchema> = {
     'nas.hoardOnPlaylistAdd': true,
     'nas.hoardOnPlay80': true,
     'nas.preferLosslessForNas': true,
+    'interface.defaultHomeTab': 'discover',
 };
 
 /** 0–1 比例的归一化坐标 */
@@ -360,6 +363,7 @@ export const configRules = {
     'nas.hoardOnPlaylistAdd': isBoolean,
     'nas.hoardOnPlay80': isBoolean,
     'nas.preferLosslessForNas': isBoolean,
+    'interface.defaultHomeTab': oneOf('discover', 'library', 'me'),
 } satisfies {
     [K in ConfigKey]: (value: unknown) => value is ConfigSchema[K];
 };

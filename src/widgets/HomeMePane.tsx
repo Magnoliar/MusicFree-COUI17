@@ -7,10 +7,22 @@ import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
 import { useNasHoarderQueue } from '@/core/nasHoarder';
+import {
+    setPlaybackPriorityStrategy,
+    usePlaybackPriorityStrategy,
+    type PlaybackPriorityStrategy,
+} from '@/core/playbackRouter';
 import { useLocalPlaylists, useStarredPlaylists } from '@/core/playlist';
 import { usePlugins } from '@/core/plugin';
 import { layout } from '@/design';
-import { CouiBadge, CouiCard, CouiListRow, useCouiTheme } from '@/theme/coui17';
+import {
+    CouiBadge,
+    CouiCard,
+    CouiListRow,
+    CouiSegmented,
+    useCouiTheme,
+} from '@/theme/coui17';
+import { useScrollCollapse } from '@/widgets/hooks/useScrollCollapse';
 import { useSleepTimerSummary } from '@/widgets/hooks/useSleepTimerSummary';
 import { showLanguagePicker } from '@/widgets/overlays/languagePicker';
 import { showSleepTimerPanel } from '@/widgets/overlays/SleepTimerPanel';
@@ -71,12 +83,16 @@ function MeIconWell({
 export function HomeMePane({
     topContentPad,
     bottomPad,
+    onScrollCollapse,
 }: {
     topContentPad: number;
     bottomPad: number;
+    onScrollCollapse?: (collapsed: boolean) => void;
 }) {
     const navigation = useNavigation();
     const { colors } = useCouiTheme();
+    const handleScroll = useScrollCollapse(onScrollCollapse);
+    const strategy = usePlaybackPriorityStrategy();
     const queue = useNasHoarderQueue();
     const localPlaylists = useLocalPlaylists();
     const starredPlaylists = useStarredPlaylists();
@@ -92,13 +108,15 @@ export function HomeMePane({
 
     return (
         <ScrollView
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={[
                 styles.scrollContent,
                 { paddingTop: topContentPad, paddingBottom: bottomPad },
             ]}
         >
-            {/* 顶部 NAS 囤囤鼠同步概览大卡片 */}
+            {/* 顶部 NAS 囤囤鼠同步概览大卡片（内置播放优先级快切） */}
             <CouiCard
                 padding={16}
                 onPress={() => navigation.navigate('Settings')}
@@ -130,6 +148,19 @@ export function HomeMePane({
                                 : 'neutral'
                         }
                         dot
+                    />
+                </View>
+
+                <View style={styles.strategyRow}>
+                    <CouiSegmented<PlaybackPriorityStrategy>
+                        compact
+                        value={strategy}
+                        onChange={setPlaybackPriorityStrategy}
+                        options={[
+                            { value: 'online-first', label: '线上优先' },
+                            { value: 'nas-first', label: 'NAS 优先' },
+                            { value: 'source-only', label: '仅原来源' },
+                        ]}
                     />
                 </View>
 
@@ -310,6 +341,9 @@ const styles = StyleSheet.create({
     nasSub: {
         fontSize: 12,
         marginTop: 2,
+    },
+    strategyRow: {
+        marginTop: 12,
     },
     statGrid: {
         flexDirection: 'row',

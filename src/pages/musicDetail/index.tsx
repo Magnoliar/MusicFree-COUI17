@@ -18,7 +18,6 @@ import { firstNonBlank } from '@/utils/text';
 
 import { Backdrop } from './components/Backdrop';
 import { CoverStage } from './components/CoverStage';
-import { CoverTools } from './components/CoverTools';
 import { KeepScreenAwake } from './components/KeepScreenAwake';
 import { LyricToggles } from './components/LyricToggles';
 import { LyricTools } from './components/LyricTools';
@@ -233,8 +232,6 @@ function NowPlayingPager({
                             artist={firstNonBlank(current?.artist)}
                             platform={current?.platform}
                         />
-                        {/* 矮窗口：工具行让位（工具进顶栏的溢出菜单），省下的高度给封面 */}
-                        {compact ? null : <CoverTools />}
                     </View>
                     <View key="lyric" style={pageStyle}>
                         {/* 与歌词画布等大的一层：只为给右下角的翻译 / 音译开关一个定位基准 */}
@@ -251,7 +248,12 @@ function NowPlayingPager({
                 </PagerView>
                 <View style={bottomStyle}>
                     <Progress key={current ? mediaKey(current) : 'none'} />
-                    <PlayControls scale={compact ? 'compact' : 'regular'} />
+                    <PlayControls
+                        scale={compact ? 'compact' : 'regular'}
+                        onToggleLyric={() =>
+                            setMode(mode === 'cover' ? 'lyric' : 'cover')
+                        }
+                    />
                 </View>
             </View>
         </Screen>
