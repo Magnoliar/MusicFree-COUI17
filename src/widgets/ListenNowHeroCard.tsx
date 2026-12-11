@@ -1,8 +1,8 @@
 /**
- * 「此刻」音流级全幅 2x2 拼贴英雄卡 + 无框大封面「继续聆听」画廊
+ * 「此刻」WALKMAN '26 透明探索版磁带仓英雄卡 + 李志FM 实体黑胶唱片架「继续聆听」
  */
 import { LinearGradient } from 'expo-linear-gradient';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
     ActivityIndicator,
     Pressable,
@@ -11,33 +11,71 @@ import {
     Text,
     View,
 } from 'react-native';
+import Animated, {
+    cancelAnimation,
+    Easing,
+    useAnimatedStyle,
+    useSharedValue,
+    withRepeat,
+    withTiming,
+} from 'react-native-reanimated';
+import Svg, { Circle, G, Line } from 'react-native-svg';
 
 import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
-import { Image } from '@/components/ui/Image';
 import { MediaCover } from '@/components/ui/MediaCover';
 import { useHistory } from '@/core/history';
 import {
     type DailyRecommendResponse,
     type RecommendedTrack,
 } from '@/core/nasRecommendClient';
-import { player } from '@/core/player';
+import { PlaybackState, player, usePlaybackState } from '@/core/player';
 import { layout } from '@/design';
 import { CouiCard, useCouiTheme } from '@/theme/coui17';
 import { firstNonBlank } from '@/utils/text';
 
 function formatShortDate(dateKey?: string): string {
     if (!dateKey) {
-        return '今日';
+        return 'TODAY';
     }
     const parts = dateKey.split('-');
-    if (parts.length >= 3) {
-        return `${parts[1]}/${parts[2]}`;
-    }
-    return dateKey;
+    return parts.length >= 3 ? `${parts[1]}/${parts[2]}` : dateKey;
 }
 
-/** 满幅 2x2 封面拼贴每日定制英雄卡 */
+function ReelSvg({ color }: { color: string }) {
+    return (
+        <Svg width={36} height={36} viewBox="0 0 36 36">
+            <Circle
+                cx={18}
+                cy={18}
+                r={16}
+                stroke={color}
+                strokeWidth={1.6}
+                fill="rgba(0,0,0,0.28)"
+            />
+            <Circle
+                cx={18}
+                cy={18}
+                r={10}
+                stroke={color}
+                strokeWidth={1}
+                fill="none"
+                opacity={0.7}
+            />
+            <Circle cx={18} cy={18} r={4.2} fill={color} />
+            <G stroke={color} strokeWidth={1.8} strokeLinecap="round">
+                <Line x1={18} y1={4.5} x2={18} y2={9.5} />
+                <Line x1={18} y1={26.5} x2={18} y2={31.5} />
+                <Line x1={6.3} y1={11.2} x2={10.6} y2={13.7} />
+                <Line x1={25.4} y1={22.3} x2={29.7} y2={24.8} />
+                <Line x1={29.7} y1={11.2} x2={25.4} y2={13.7} />
+                <Line x1={10.6} y1={22.3} x2={6.3} y2={24.8} />
+            </G>
+        </Svg>
+    );
+}
+
+/** WALKMAN '26 透明探索版磁带仓英雄卡 */
 export function ListenNowHeroCard({
     daily,
     tracks,
@@ -52,111 +90,192 @@ export function ListenNowHeroCard({
     onRefresh: () => void;
 }) {
     const { colors, isDark } = useCouiTheme();
+    const playbackState = usePlaybackState();
+    const isPlaying = playbackState === PlaybackState.Playing;
 
-    const collageArtworks = useMemo(() => {
-        const urls: string[] = [];
-        const seen = new Set<string>();
-        for (const t of tracks) {
-            if (t.artwork && !seen.has(t.artwork)) {
-                seen.add(t.artwork);
-                urls.push(t.artwork);
-                if (urls.length >= 4) {
-                    break;
-                }
-            }
+    const spin = useSharedValue(0);
+    useEffect(() => {
+        if (isPlaying) {
+            spin.value = withRepeat(
+                withTiming(360, {
+                    duration: 3800,
+                    easing: Easing.linear,
+                }),
+                -1,
+                false,
+            );
+        } else {
+            cancelAnimation(spin);
         }
-        return urls;
-    }, [tracks]);
+        return () => cancelAnimation(spin);
+    }, [isPlaying, spin]);
 
-    const overlayColors: readonly [string, string] = isDark
-        ? ['rgba(12, 14, 20, 0.14)', 'rgba(8, 10, 14, 0.84)']
-        : ['rgba(14, 22, 36, 0.10)', 'rgba(10, 16, 26, 0.78)'];
+    const reelAnimStyle = useAnimatedStyle(() => ({
+        transform: [{ rotate: `${spin.value}deg` }],
+    }));
+
+    const featuredArt = useMemo(
+        () => tracks.find(t => Boolean(t.artwork))?.artwork ?? '',
+        [tracks],
+    );
+
+    const chassisColors: readonly [string, string] = isDark
+        ? ['#1C1F26', '#101216']
+        : ['#EEECE6', '#DFDCD3'];
+    const labelBg = isDark
+        ? 'rgba(255,255,255,0.06)'
+        : 'rgba(255,255,255,0.78)';
+    const windowBg = isDark ? 'rgba(6, 8, 12, 0.72)' : 'rgba(20, 24, 32, 0.86)';
+    const inkColor = isDark ? '#F5F7FA' : '#181A1F';
+    const subInk = isDark ? 'rgba(255,255,255,0.52)' : 'rgba(0,0,0,0.52)';
+    const rivetColor = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.20)';
 
     return (
         <View style={styles.heroOuter}>
             <CouiCard style={styles.heroCard}>
-                <View style={styles.heroBgWrap}>
-                    {collageArtworks.length >= 4 ? (
-                        <View style={styles.collageGrid}>
-                            {collageArtworks.map((src, idx) => (
-                                <View
-                                    key={`${src}-${idx}`}
-                                    style={styles.collageCell}
-                                >
-                                    <Image
-                                        source={src}
-                                        contentFit="cover"
-                                        style={styles.collageImg}
-                                    />
-                                </View>
-                            ))}
-                        </View>
-                    ) : collageArtworks.length >= 1 ? (
-                        <Image
-                            source={collageArtworks[0]!}
-                            contentFit="cover"
-                            style={StyleSheet.absoluteFill}
-                        />
-                    ) : (
-                        <View
-                            style={[
-                                styles.heroSolidFallback,
-                                { backgroundColor: colors.primary },
-                            ]}
-                        />
-                    )}
-                    <LinearGradient
-                        colors={overlayColors}
-                        style={StyleSheet.absoluteFill}
+                <LinearGradient colors={chassisColors} style={styles.chassis}>
+                    <View
+                        style={[
+                            styles.rivet,
+                            styles.rivetTL,
+                            { backgroundColor: rivetColor },
+                        ]}
+                    />
+                    <View
+                        style={[
+                            styles.rivet,
+                            styles.rivetTR,
+                            { backgroundColor: rivetColor },
+                        ]}
+                    />
+                    <View
+                        style={[
+                            styles.rivet,
+                            styles.rivetBL,
+                            { backgroundColor: rivetColor },
+                        ]}
+                    />
+                    <View
+                        style={[
+                            styles.rivet,
+                            styles.rivetBR,
+                            { backgroundColor: rivetColor },
+                        ]}
                     />
 
-                    <View style={styles.heroTopActions}>
-                        <View style={styles.heroTagPill}>
-                            <Text style={styles.heroTagText}>
-                                {formatShortDate(daily?.dateKey)}
+                    {/* 顶部磁带纸质标签带：单张封面 + 主标 + 编号 */}
+                    <View
+                        style={[styles.labelBand, { backgroundColor: labelBg }]}
+                    >
+                        <MediaCover
+                            source={featuredArt}
+                            fallbackIcon="disc-3"
+                            size={50}
+                            radius={10}
+                        />
+                        <View style={styles.labelTextCol}>
+                            <Text
+                                numberOfLines={1}
+                                style={[styles.heroTitle, { color: inkColor }]}
+                            >
+                                {daily?.scenarioPrompt
+                                    ? '场景精选'
+                                    : '每日定制'}
+                            </Text>
+                            <Text
+                                numberOfLines={1}
+                                style={[styles.tapeSpec, { color: subInk }]}
+                            >
+                                {`SIDE A  ${
+                                    daily?.count ?? 50
+                                }  |  ${formatShortDate(daily?.dateKey)}`}
                             </Text>
                         </View>
-                        <Pressable
-                            onPress={onRefresh}
-                            disabled={refreshing}
-                            accessibilityLabel="换一批"
-                            style={styles.heroCircleBtn}
-                        >
-                            {refreshing ? (
-                                <ActivityIndicator
-                                    size="small"
-                                    color="#FFFFFF"
-                                />
-                            ) : (
-                                <Icon
-                                    name="refresh-cw"
-                                    size="sm"
-                                    color="#FFFFFF"
-                                />
-                            )}
-                        </Pressable>
+                        <View
+                            style={[
+                                styles.ledDot,
+                                {
+                                    backgroundColor: isPlaying
+                                        ? '#F59E0B'
+                                        : colors.primary,
+                                },
+                            ]}
+                        />
                     </View>
 
-                    <View style={styles.heroBottomRow}>
-                        <Text numberOfLines={1} style={styles.heroTitle}>
-                            {daily?.scenarioPrompt ? '场景精选' : '每日定制'}
-                        </Text>
-                        <Pressable
-                            onPress={onPlayAll}
-                            disabled={tracks.length === 0}
-                            accessibilityLabel="全部播放"
-                            style={styles.heroPlayCircle}
-                        >
-                            <Icon name="play" size="md" color="#111111" />
-                        </Pressable>
+                    {/* 中央烟熏亚克力透明视窗与实时旋转双齿轮 */}
+                    <View
+                        style={[
+                            styles.windowRow,
+                            { backgroundColor: windowBg },
+                        ]}
+                    >
+                        <Animated.View style={reelAnimStyle}>
+                            <ReelSvg color="rgba(255,255,255,0.86)" />
+                        </Animated.View>
+                        <View style={styles.tapeBridge}>
+                            <View style={styles.tapeRibbon} />
+                        </View>
+                        <Animated.View style={reelAnimStyle}>
+                            <ReelSvg color="rgba(255,255,255,0.86)" />
+                        </Animated.View>
                     </View>
-                </View>
+
+                    {/* 底部机械按键：PLAY + EJECT 换带 */}
+                    <View style={styles.controlsBar}>
+                        <Text style={[styles.brandMark, { color: subInk }]}>
+                            WALKMAN 26
+                        </Text>
+                        <View style={styles.mechGroup}>
+                            <Pressable
+                                onPress={onRefresh}
+                                disabled={refreshing}
+                                accessibilityLabel="换带刷新"
+                                style={({ pressed }) => [
+                                    styles.mechBtn,
+                                    {
+                                        backgroundColor: isDark
+                                            ? 'rgba(255,255,255,0.10)'
+                                            : 'rgba(0,0,0,0.08)',
+                                    },
+                                    pressed ? styles.mechPressed : null,
+                                ]}
+                            >
+                                {refreshing ? (
+                                    <ActivityIndicator
+                                        size="small"
+                                        color={inkColor}
+                                    />
+                                ) : (
+                                    <Icon
+                                        name="refresh-cw"
+                                        size="sm"
+                                        color={inkColor}
+                                    />
+                                )}
+                            </Pressable>
+                            <Pressable
+                                onPress={onPlayAll}
+                                disabled={tracks.length === 0}
+                                accessibilityLabel="播放磁带全部曲目"
+                                style={({ pressed }) => [
+                                    styles.playMechBtn,
+                                    { backgroundColor: colors.primary },
+                                    pressed ? styles.mechPressed : null,
+                                ]}
+                            >
+                                <Icon name="play" size="sm" color="#FFFFFF" />
+                                <Text style={styles.playMechText}>PLAY</Text>
+                            </Pressable>
+                        </View>
+                    </View>
+                </LinearGradient>
             </CouiCard>
         </View>
     );
 }
 
-/** 「继续聆听」音流级无框 124dp 封面横向画廊 */
+/** 「继续聆听」李志FM 黑胶唱片架横向画廊 */
 export function ContinueListeningRow() {
     const history = useHistory();
     const { colors } = useCouiTheme();
@@ -196,12 +315,17 @@ export function ContinueListeningRow() {
                                 pressed ? styles.pressed : null,
                             ]}
                         >
-                            <MediaCover
-                                source={item.artwork}
-                                fallbackIcon="disc-3"
-                                size={124}
-                                radius={16}
-                            />
+                            <View style={styles.sleeveWrap}>
+                                <View style={styles.vinylPeek}>
+                                    <View style={styles.vinylGroove} />
+                                </View>
+                                <MediaCover
+                                    source={item.artwork}
+                                    fallbackIcon="disc-3"
+                                    size={114}
+                                    radius={14}
+                                />
+                            </View>
                             <Text
                                 numberOfLines={1}
                                 style={[
@@ -233,77 +357,111 @@ const styles = StyleSheet.create({
         paddingHorizontal: layout.screenGutter,
     },
     heroCard: {
-        height: 212,
+        height: 222,
     },
-    heroBgWrap: {
+    chassis: {
         flex: 1,
+        padding: 15,
         justifyContent: 'space-between',
-        padding: 16,
+        position: 'relative',
     },
-    collageGrid: {
-        ...StyleSheet.absoluteFill,
-        flexDirection: 'row',
-        flexWrap: 'wrap',
+    rivet: {
+        position: 'absolute',
+        width: 4,
+        height: 4,
+        borderRadius: 2,
     },
-    collageCell: {
-        width: '50%',
-        height: '50%',
-        overflow: 'hidden',
-    },
-    collageImg: {
-        width: '100%',
-        height: '100%',
-    },
-    heroSolidFallback: {
-        ...StyleSheet.absoluteFill,
-        opacity: 0.9,
-    },
-    heroTopActions: {
+    rivetTL: { top: 8, left: 8 },
+    rivetTR: { top: 8, right: 8 },
+    rivetBL: { bottom: 8, left: 8 },
+    rivetBR: { bottom: 8, right: 8 },
+    labelBand: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
+        padding: 8,
+        borderRadius: 14,
+        gap: 11,
     },
-    heroTagPill: {
-        height: 26,
-        paddingHorizontal: 10,
-        borderRadius: 13,
-        backgroundColor: 'rgba(0, 0, 0, 0.34)',
-        justifyContent: 'center',
-    },
-    heroTagText: {
-        color: '#FFFFFF',
-        fontSize: 12,
-        fontWeight: '600',
-        fontVariant: ['tabular-nums'],
-    },
-    heroCircleBtn: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        backgroundColor: 'rgba(0, 0, 0, 0.36)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    heroBottomRow: {
-        flexDirection: 'row',
-        alignItems: 'flex-end',
-        justifyContent: 'space-between',
-        gap: 12,
+    labelTextCol: {
+        flex: 1,
+        minWidth: 0,
+        gap: 2,
     },
     heroTitle: {
-        flex: 1,
-        color: '#FFFFFF',
-        fontSize: 24,
+        fontSize: 19,
         fontWeight: '700',
-        letterSpacing: -0.3,
+        letterSpacing: -0.2,
     },
-    heroPlayCircle: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: '#FFFFFF',
+    tapeSpec: {
+        fontSize: 11,
+        fontWeight: '600',
+        fontVariant: ['tabular-nums'],
+        letterSpacing: 0.6,
+    },
+    ledDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 3.5,
+        marginRight: 4,
+    },
+    windowRow: {
+        height: 66,
+        borderRadius: 16,
+        paddingHorizontal: 22,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    tapeBridge: {
+        flex: 1,
+        alignItems: 'center',
+        paddingHorizontal: 14,
+    },
+    tapeRibbon: {
+        width: '100%',
+        height: 3,
+        borderRadius: 1.5,
+        backgroundColor: 'rgba(255,255,255,0.16)',
+    },
+    controlsBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    brandMark: {
+        fontSize: 11,
+        fontWeight: '700',
+        letterSpacing: 1.4,
+    },
+    mechGroup: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    mechBtn: {
+        width: 38,
+        height: 34,
+        borderRadius: 10,
         alignItems: 'center',
         justifyContent: 'center',
+    },
+    playMechBtn: {
+        height: 34,
+        paddingHorizontal: 14,
+        borderRadius: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+    playMechText: {
+        color: '#FFFFFF',
+        fontSize: 12,
+        fontWeight: '700',
+        letterSpacing: 0.8,
+    },
+    mechPressed: {
+        opacity: 0.78,
+        transform: [{ translateY: 1 }],
     },
     continueWrap: {
         marginTop: 2,
@@ -319,7 +477,30 @@ const styles = StyleSheet.create({
         gap: 12,
     },
     albumCard: {
-        width: 124,
+        width: 128,
+    },
+    sleeveWrap: {
+        width: 128,
+        height: 114,
+        position: 'relative',
+        justifyContent: 'center',
+    },
+    vinylPeek: {
+        position: 'absolute',
+        right: 0,
+        width: 106,
+        height: 106,
+        borderRadius: 53,
+        backgroundColor: '#16181D',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    vinylGroove: {
+        width: 78,
+        height: 78,
+        borderRadius: 39,
+        borderWidth: 0.8,
+        borderColor: 'rgba(255,255,255,0.16)',
     },
     pressed: {
         opacity: 0.82,

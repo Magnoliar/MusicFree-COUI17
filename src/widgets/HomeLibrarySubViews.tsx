@@ -1,26 +1,22 @@
 /**
- * 「曲库」2x2 快捷功能砖格：图标 + 短标题 + 数字，零解释性小字
+ * 「曲库」myMusic 左高右双非对称 Bento 快捷中枢
+ * 精确像素宽高计算，零解释性小字，零边框错位
  */
 import { useNavigation } from '@react-navigation/native';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import {
+    Platform,
+    StyleSheet,
+    Text,
+    useWindowDimensions,
+    View,
+} from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
 import { layout } from '@/design';
 import { CouiCard, useCouiTheme } from '@/theme/coui17';
 import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
 
-import type { IconName } from '@/components/ui/icons.generated';
-
-interface QuickTileSpec {
-    key: string;
-    icon: IconName;
-    title: string;
-    countText?: string;
-    tone: 'danger' | 'warning' | 'primary' | 'success';
-    onPress: () => void;
-}
-
-/** 曲库顶部 2x2 快捷砖格 */
+/** 曲库顶部 myMusic 左高右双非对称 Bento 网格 + 榜单入口条 */
 export function LibraryQuickGrid({
     favoriteCount,
     historyCount,
@@ -32,28 +28,10 @@ export function LibraryQuickGrid({
 }) {
     const navigation = useNavigation();
     const { colors, isDark } = useCouiTheme();
+    const { width } = useWindowDimensions();
 
-    const toneColors: Record<
-        QuickTileSpec['tone'],
-        { bg: string; icon: 'danger' | 'warning' | 'primary' | 'success' }
-    > = {
-        danger: {
-            bg: isDark ? 'rgba(255,108,97,0.18)' : 'rgba(219,56,44,0.12)',
-            icon: 'danger',
-        },
-        warning: {
-            bg: isDark ? 'rgba(255,160,51,0.18)' : 'rgba(217,119,6,0.12)',
-            icon: 'warning',
-        },
-        primary: {
-            bg: colors.tertiaryContainer,
-            icon: 'primary',
-        },
-        success: {
-            bg: isDark ? 'rgba(52,199,116,0.18)' : 'rgba(30,168,90,0.12)',
-            icon: 'success',
-        },
-    };
+    const gap = 10;
+    const colWidth = Math.floor((width - layout.screenGutter * 2 - gap) / 2);
 
     const openChartsHub = () => {
         showActionSheetPanel({
@@ -73,127 +51,246 @@ export function LibraryQuickGrid({
         });
     };
 
-    const tiles: QuickTileSpec[] = [
-        {
-            key: 'favorite',
-            icon: 'heart-filled',
-            title: '我喜欢的',
-            countText: `${favoriteCount}`,
-            tone: 'danger',
-            onPress: onOpenFavorite,
-        },
-        {
-            key: 'history',
-            icon: 'history',
-            title: '最近播放',
-            countText: `${historyCount}`,
-            tone: 'warning',
-            onPress: () => navigation.navigate('History'),
-        },
-        {
-            key: 'local',
-            icon: Platform.OS === 'android' ? 'folder-open' : 'download',
-            title: Platform.OS === 'android' ? '本地音乐' : '下载管理',
-            tone: 'primary',
-            onPress: () =>
-                navigation.navigate(
-                    Platform.OS === 'android'
-                        ? 'LocalMusic'
-                        : 'DownloadManager',
-                ),
-        },
-        {
-            key: 'charts',
-            icon: 'trophy',
-            title: '榜单广场',
-            tone: 'success',
-            onPress: openChartsHub,
-        },
-    ];
+    const favBg = isDark
+        ? 'rgba(26, 140, 255, 0.18)'
+        : 'rgba(0, 128, 255, 0.11)';
 
     return (
-        <View style={styles.grid}>
-            {tiles.map(tile => {
-                const palette = toneColors[tile.tone];
-                return (
+        <View style={styles.root}>
+            <View style={[styles.bentoRow, { gap }]}>
+                {/* 左高卡：我喜欢的 */}
+                <CouiCard
+                    variant="tile"
+                    padding={16}
+                    onPress={onOpenFavorite}
+                    style={[
+                        styles.tallCard,
+                        { width: colWidth, backgroundColor: favBg },
+                    ]}
+                >
+                    <View
+                        style={[
+                            styles.heartBadge,
+                            { backgroundColor: colors.primary },
+                        ]}
+                    >
+                        <Icon name="heart-filled" size="sm" color="#FFFFFF" />
+                    </View>
+                    <View>
+                        <Text
+                            style={[
+                                styles.tallCount,
+                                { color: colors.onSurface },
+                            ]}
+                        >
+                            {favoriteCount}
+                        </Text>
+                        <Text
+                            numberOfLines={1}
+                            style={[
+                                styles.tallLabel,
+                                { color: colors.onSurfaceSecondary },
+                            ]}
+                        >
+                            我喜欢的
+                        </Text>
+                    </View>
+                </CouiCard>
+
+                {/* 右侧上下双卡：最近播放 + 本地/下载 */}
+                <View style={[styles.rightCol, { width: colWidth, gap }]}>
                     <CouiCard
-                        key={tile.key}
                         variant="tile"
                         padding={14}
-                        onPress={tile.onPress}
-                        style={styles.tile}
+                        onPress={() => navigation.navigate('History')}
+                        style={styles.smallCard}
                     >
-                        <View style={styles.topRow}>
+                        <View style={styles.smallTop}>
                             <View
                                 style={[
-                                    styles.iconWell,
-                                    { backgroundColor: palette.bg },
+                                    styles.smallWell,
+                                    {
+                                        backgroundColor:
+                                            colors.warningContainer,
+                                    },
                                 ]}
                             >
                                 <Icon
-                                    name={tile.icon}
-                                    size="sm"
-                                    color={palette.icon}
+                                    name="history"
+                                    size="xs"
+                                    color="warning"
                                 />
                             </View>
-                            {tile.countText !== undefined ? (
-                                <Text
-                                    style={[
-                                        styles.countText,
-                                        { color: colors.onSurfaceSecondary },
-                                    ]}
-                                >
-                                    {tile.countText}
-                                </Text>
-                            ) : null}
+                            <Text
+                                style={[
+                                    styles.smallCount,
+                                    { color: colors.onSurfaceSecondary },
+                                ]}
+                            >
+                                {historyCount}
+                            </Text>
                         </View>
                         <Text
                             numberOfLines={1}
                             style={[
-                                styles.tileTitle,
+                                styles.smallTitle,
                                 { color: colors.onSurface },
                             ]}
                         >
-                            {tile.title}
+                            最近播放
                         </Text>
                     </CouiCard>
-                );
-            })}
+
+                    <CouiCard
+                        variant="tile"
+                        padding={14}
+                        onPress={() =>
+                            navigation.navigate(
+                                Platform.OS === 'android'
+                                    ? 'LocalMusic'
+                                    : 'DownloadManager',
+                            )
+                        }
+                        style={styles.smallCard}
+                    >
+                        <View style={styles.smallTop}>
+                            <View
+                                style={[
+                                    styles.smallWell,
+                                    {
+                                        backgroundColor:
+                                            colors.successContainer,
+                                    },
+                                ]}
+                            >
+                                <Icon
+                                    name={
+                                        Platform.OS === 'android'
+                                            ? 'folder-open'
+                                            : 'download'
+                                    }
+                                    size="xs"
+                                    color="success"
+                                />
+                            </View>
+                        </View>
+                        <Text
+                            numberOfLines={1}
+                            style={[
+                                styles.smallTitle,
+                                { color: colors.onSurface },
+                            ]}
+                        >
+                            {Platform.OS === 'android'
+                                ? '本地音乐'
+                                : '下载管理'}
+                        </Text>
+                    </CouiCard>
+                </View>
+            </View>
+
+            {/* 底部榜单与广场极简条 */}
+            <CouiCard
+                variant="tile"
+                padding={14}
+                onPress={openChartsHub}
+                style={styles.chartsStrip}
+            >
+                <View style={styles.chartsLeft}>
+                    <View
+                        style={[
+                            styles.smallWell,
+                            { backgroundColor: colors.tertiaryContainer },
+                        ]}
+                    >
+                        <Icon name="trophy" size="xs" color="primary" />
+                    </View>
+                    <Text
+                        style={[
+                            styles.chartsTitle,
+                            { color: colors.onSurface },
+                        ]}
+                    >
+                        榜单与歌单广场
+                    </Text>
+                </View>
+                <Icon name="chevron-right" size="sm" color="textSecondary" />
+            </CouiCard>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    grid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
+    root: {
         paddingHorizontal: layout.screenGutter,
         gap: 10,
     },
-    tile: {
-        width: '48%',
-        flexGrow: 1,
-        height: 82,
+    bentoRow: {
+        flexDirection: 'row',
+        alignItems: 'stretch',
+    },
+    tallCard: {
+        height: 158,
         justifyContent: 'space-between',
     },
-    topRow: {
+    heartBadge: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    tallCount: {
+        fontSize: 30,
+        fontWeight: '700',
+        fontVariant: ['tabular-nums'],
+        lineHeight: 34,
+    },
+    tallLabel: {
+        fontSize: 13.5,
+        fontWeight: '600',
+        marginTop: 2,
+    },
+    rightCol: {
+        justifyContent: 'space-between',
+    },
+    smallCard: {
+        height: 74,
+        justifyContent: 'space-between',
+    },
+    smallTop: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
     },
-    iconWell: {
-        width: 30,
-        height: 30,
-        borderRadius: 10,
+    smallWell: {
+        width: 26,
+        height: 26,
+        borderRadius: 8,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    countText: {
+    smallCount: {
         fontSize: 13,
         fontWeight: '600',
         fontVariant: ['tabular-nums'],
     },
-    tileTitle: {
+    smallTitle: {
+        fontSize: 14,
+        fontWeight: '600',
+    },
+    chartsStrip: {
+        height: 54,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+    },
+    chartsLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    chartsTitle: {
         fontSize: 14.5,
         fontWeight: '600',
     },

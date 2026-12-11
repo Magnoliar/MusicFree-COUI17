@@ -296,10 +296,11 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         flexWrap: 'wrap',
         paddingHorizontal: layout.screenGutter,
-        gap: 14,
+        columnGap: 14,
+        rowGap: 16,
     },
     galleryTile: {
-        marginBottom: 4,
+        marginBottom: 0,
     },
     pressed: {
         opacity: 0.84,

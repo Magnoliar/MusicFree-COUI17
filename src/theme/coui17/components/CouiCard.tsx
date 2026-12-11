@@ -1,7 +1,7 @@
 /**
  * COUI 17 超椭圆分组容器与独立卡片
  * 分组卡片默认 24dp 超椭圆圆角，独立宫格卡片 17dp 超椭圆圆角
- * 亮暗双模式均采用纯粹无描边明度分层（#F2F3F5 承托 #FFFFFF，#0C0C0E 承托 #1C1C1E）
+ * 亮暗双模式均采用纯粹无描边明度分层，并正确将盒模型尺寸拆给外层 Pressable 避免网格塌缩
  */
 import { type ReactNode } from 'react';
 import {
@@ -32,6 +32,52 @@ export interface CouiCardProps {
     disabled?: boolean;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
+}
+
+const OUTER_LAYOUT_KEYS = new Set<keyof ViewStyle>([
+    'width',
+    'minWidth',
+    'maxWidth',
+    'height',
+    'minHeight',
+    'maxHeight',
+    'flex',
+    'flexGrow',
+    'flexShrink',
+    'flexBasis',
+    'alignSelf',
+    'margin',
+    'marginTop',
+    'marginBottom',
+    'marginLeft',
+    'marginRight',
+    'marginHorizontal',
+    'marginVertical',
+    'marginStart',
+    'marginEnd',
+]);
+
+function splitPressableStyle(style: StyleProp<ViewStyle>): {
+    outer: ViewStyle;
+    inner: ViewStyle;
+} {
+    const flat = StyleSheet.flatten(style) ?? {};
+    const outer: Record<string, unknown> = {};
+    const inner: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(flat)) {
+        if (val === undefined) {
+            continue;
+        }
+        if (OUTER_LAYOUT_KEYS.has(key as keyof ViewStyle)) {
+            outer[key] = val;
+        } else {
+            inner[key] = val;
+        }
+    }
+    return {
+        outer: outer as ViewStyle,
+        inner: inner as ViewStyle,
+    };
 }
 
 /** ColorOS 17 超椭圆卡片容器 */
@@ -76,6 +122,10 @@ export function CouiCard({
         );
     }
 
+    const { outer, inner } = splitPressableStyle(style);
+    const stretchVertical =
+        outer.height !== undefined || outer.flex !== undefined;
+
     return (
         <Pressable
             disabled={disabled}
@@ -89,9 +139,17 @@ export function CouiCard({
             onPressOut={() => {
                 scale.value = withSpring(1, COUI_RELEASE_SPRING);
             }}
+            style={outer}
         >
             <Animated.View
-                style={[styles.base, containerStyle, animatedStyle, style]}
+                style={[
+                    styles.base,
+                    styles.fullWidth,
+                    stretchVertical ? styles.fillParent : null,
+                    containerStyle,
+                    inner,
+                    animatedStyle,
+                ]}
             >
                 {children}
             </Animated.View>
@@ -102,5 +160,11 @@ export function CouiCard({
 const styles = StyleSheet.create({
     base: {
         overflow: 'hidden',
+    },
+    fullWidth: {
+        width: '100%',
+    },
+    fillParent: {
+        flex: 1,
     },
 });

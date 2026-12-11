@@ -360,6 +360,19 @@ export function toPlayableMusicItem(track: RecommendedTrack): MusicItem {
         track.artwork || (typeof raw.artwork === 'string' ? raw.artwork : ''),
         endpoint,
     );
+    const encodedPluginTrackId = encodeURIComponent(track.id);
+    const proxySuperUrl = resolveIntakeAssetUrl(
+        `/api/intake/plugin-stream/${encodedPluginTrackId}?quality=super`,
+        endpoint,
+    );
+    const proxyHighUrl = resolveIntakeAssetUrl(
+        `/api/intake/plugin-stream/${encodedPluginTrackId}?quality=high`,
+        endpoint,
+    );
+    const proxyStdUrl = resolveIntakeAssetUrl(
+        `/api/intake/plugin-stream/${encodedPluginTrackId}?quality=standard`,
+        endpoint,
+    );
 
     return {
         ...rawNested,
@@ -370,5 +383,11 @@ export function toPlayableMusicItem(track: RecommendedTrack): MusicItem {
         album: track.album ?? '',
         artwork: resolvedArtwork,
         duration: typeof track.duration === 'number' ? track.duration : 0,
+        ...(proxySuperUrl ? { url: proxySuperUrl } : null),
+        qualities: {
+            super: proxySuperUrl ? { url: proxySuperUrl } : {},
+            high: proxyHighUrl ? { url: proxyHighUrl } : {},
+            standard: proxyStdUrl ? { url: proxyStdUrl } : {},
+        },
     };
 }

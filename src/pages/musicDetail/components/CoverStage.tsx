@@ -14,6 +14,7 @@ import {
 import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
 import { Text } from '@/components/ui/Text';
+import { useCurrentLyricLine, useLyric } from '@/core/lyric';
 import { triggerManualHoard, useTrackNasStatus } from '@/core/nasHoarder';
 import {
     setPlaybackPriorityStrategy,
@@ -23,7 +24,7 @@ import {
 } from '@/core/playbackRouter';
 import { useCurrentMusic } from '@/core/player';
 import { playlist, useIsFavorite } from '@/core/playlist';
-import { fontSize, lineHeightMultiplier, space } from '@/design';
+import { space } from '@/design';
 import {
     CouiCard,
     CouiSegmented,
@@ -33,11 +34,7 @@ import {
 import { showMusicItemOptionsPanel } from '@/widgets/overlays/MusicItemOptionsPanel';
 
 import { PlayerCoverArt } from './PlayerCoverArt';
-
-const META_HEIGHT =
-    fontSize['2xl'] * lineHeightMultiplier.tight * 2 +
-    space.sm +
-    fontSize.md * lineHeightMultiplier.tight;
+import { TactileDeckStage, type TactileVisualMode } from './TactileDeckStage';
 
 interface CoverStageProps {
     artwork?: string;
@@ -75,6 +72,28 @@ export const CoverStage = memo(function CoverStageBase({
     );
     const isFav = useIsFavorite(current ?? NO_REF);
     const [routeSheetVisible, setRouteSheetVisible] = useState(false);
+    const [visualMode, setVisualMode] = useState<TactileVisualMode>('cover');
+    const { lines, timed } = useLyric();
+    const { index: activeLyricIndex } = useCurrentLyricLine();
+
+    const cycleVisualMode = useCallback(() => {
+        setVisualMode(prev =>
+            prev === 'cover'
+                ? 'cassette'
+                : prev === 'cassette'
+                ? 'vinyl'
+                : 'cover',
+        );
+    }, []);
+
+    const activeLyricText =
+        timed && activeLyricIndex >= 0
+            ? lines[activeLyricIndex]?.text?.trim()
+            : undefined;
+    const nextLyricText =
+        timed && activeLyricIndex >= 0
+            ? lines[activeLyricIndex + 1]?.text?.trim()
+            : undefined;
 
     const [box, setBox] = useState({ w: 0, h: 0 });
     const fitted = Math.min(box.w, box.h);
@@ -134,10 +153,26 @@ export const CoverStage = memo(function CoverStageBase({
                         accessibilityRole="button"
                         accessibilityLabel="查看歌词"
                     >
-                        <PlayerCoverArt artwork={artwork} size={size} />
+                        {visualMode === 'cover' ? (
+                            <PlayerCoverArt artwork={artwork} size={size} />
+                        ) : (
+                            <TactileDeckStage
+                                mode={visualMode}
+                                artwork={artwork}
+                                title={title}
+                                size={size}
+                            />
+                        )}
                     </Pressable>
-                ) : (
+                ) : visualMode === 'cover' ? (
                     <PlayerCoverArt artwork={artwork} size={size} />
+                ) : (
+                    <TactileDeckStage
+                        mode={visualMode}
+                        artwork={artwork}
+                        title={title}
+                        size={size}
+                    />
                 )}
             </View>
 
@@ -149,7 +184,7 @@ export const CoverStage = memo(function CoverStageBase({
                             weight="bold"
                             color="coverText"
                             lineHeight="tight"
-                            numberOfLines={2}
+                            numberOfLines={1}
                         >
                             {title}
                         </Text>
@@ -211,6 +246,22 @@ export const CoverStage = memo(function CoverStageBase({
                     {current ? (
                         <View style={styles.metaCircleActions}>
                             <Pressable
+                                onPress={cycleVisualMode}
+                                hitSlop={8}
+                                accessibilityLabel="切换封面、磁带或黑胶视角"
+                                style={styles.metaIconBtn}
+                            >
+                                <Icon
+                                    name="disc-3"
+                                    size="md"
+                                    color={
+                                        visualMode === 'cover'
+                                            ? 'coverTextSecondary'
+                                            : 'coverAccent'
+                                    }
+                                />
+                            </Pressable>
+                            <Pressable
                                 onPress={() => {
                                     playlist
                                         .toggleFavorite(current)
@@ -253,6 +304,28 @@ export const CoverStage = memo(function CoverStageBase({
                         </View>
                     ) : null}
                 </View>
+
+                {activeLyricText ? (
+                    <Pressable
+                        onPress={onCoverPress}
+                        style={styles.lyricPreviewBox}
+                    >
+                        <RNText
+                            numberOfLines={1}
+                            style={styles.lyricPreviewActive}
+                        >
+                            {activeLyricText}
+                        </RNText>
+                        {nextLyricText ? (
+                            <RNText
+                                numberOfLines={1}
+                                style={styles.lyricPreviewNext}
+                            >
+                                {nextLyricText}
+                            </RNText>
+                        ) : null}
+                    </Pressable>
+                ) : null}
             </View>
 
             <CouiSheet
@@ -323,7 +396,19 @@ const styles = StyleSheet.create({
     },
     meta: {
         marginTop: space.md,
-        height: META_HEIGHT,
+    },
+    lyricPreviewBox: {
+        marginTop: 12,
+        gap: 3,
+    },
+    lyricPreviewActive: {
+        fontSize: 15.5,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
+    lyricPreviewNext: {
+        fontSize: 13.5,
+        color: 'rgba(255, 255, 255, 0.56)',
     },
     metaTopRow: {
         flexDirection: 'row',
