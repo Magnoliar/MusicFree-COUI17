@@ -34,7 +34,7 @@ import { rgbaString, toRgba } from '../lib/rgba';
 import { LyricLines } from './LyricLines';
 
 // 顶/底透明度渐隐长度（Android fadingEdgeLength；几何字面量）
-const FADE_EDGE_LENGTH = 64;
+const FADE_EDGE_LENGTH = 84;
 // 拖拽停止后 scrub 指示条保留时长，随后恢复自动居中
 const SCRUB_LINGER_MS = 1800;
 // seek 后等待当前行追上的兑底超时（接近末尾等永追不上时解除抑制）
@@ -266,6 +266,40 @@ export const LyricView = memo(function LyricViewBase({
         setScrubIndex(null);
     }, [scrubIndex, lines, scrubPosition, setScrubIndex]);
 
+    // 音流式点句直达跳转：点击任意含时间轴歌词行立即定位并播
+    const handleLinePress = useCallback(
+        (index: number) => {
+            if (!canSeek) {
+                return;
+            }
+            const line = lines[index];
+            if (!line || !Number.isFinite(line.time + offset)) {
+                return;
+            }
+            const targetPos = Math.min(
+                totalDuration,
+                Math.max(0, line.time + offset),
+            );
+            setPendingSeek(index);
+            player.seekTo(targetPos).catch(() => {});
+            player.play().catch(() => {});
+            if (settleTimer.current) {
+                clearTimeout(settleTimer.current);
+            }
+            settleTimer.current = setTimeout(
+                () => setPendingSeek(null),
+                SEEK_SETTLE_MS,
+            );
+            if (dismissTimer.current) {
+                clearTimeout(dismissTimer.current);
+                dismissTimer.current = null;
+            }
+            userScrolling.current = false;
+            setScrubIndex(null);
+        },
+        [canSeek, lines, offset, setScrubIndex, totalDuration],
+    );
+
     const currentMusic = useCurrentMusic();
     const openSearchLyric = useCallback(() => {
         if (currentMusic) {
@@ -332,6 +366,7 @@ export const LyricView = memo(function LyricViewBase({
                             sizes={sizes}
                             onLineLayout={onLineLayout}
                             onChunkLayout={onChunkLayout}
+                            onPressLine={canSeek ? handleLinePress : undefined}
                         />
                         <View style={{ height: spacer }} />
                     </ScrollView>

@@ -10,6 +10,7 @@ import { useBackAction } from '@/hooks/useBackAction';
 import { useContentColumn } from '@/hooks/useContentColumn';
 import { useT } from '@/i18n';
 
+import { AccentColorSection } from './components/AccentColorSection';
 import { SystemModeSection } from './components/SystemModeSection';
 import { ThemePackGrid } from './components/ThemePackGrid';
 import { useThemePackActions } from './hooks/useThemePackActions';
@@ -37,6 +38,9 @@ function AppearanceScreen() {
                         column ? [styles.content, column] : styles.content
                     }
                 >
+                    <Section title="主题色">
+                        <AccentColorSection />
+                    </Section>
                     <Section title={t('appearance.theme.section')}>
                         <ThemePackGrid
                             packs={allPacks}

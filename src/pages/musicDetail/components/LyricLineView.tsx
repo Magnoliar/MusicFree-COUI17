@@ -52,6 +52,8 @@ interface LyricLineProps {
     /** 贴近上一行（背景人声跟在它伴随的主行后面） */
     attached: boolean;
     onLayout: (index: number, y: number, height: number) => void;
+    /** 音流式点句直达跳转 */
+    onPress?: (index: number) => void;
 }
 
 interface PlainLyricLineProps extends LyricLineProps {
@@ -143,6 +145,7 @@ const PlainLyricLine = memo(function PlainLyricLineBase({
     romanizationSize,
     attached,
     onLayout,
+    onPress,
     fadeIn,
 }: PlainLyricLineProps) {
     // 0=非激活（次文字色） 1=激活（强调色 + 轻微放大），平滑过渡
@@ -183,6 +186,7 @@ const PlainLyricLine = memo(function PlainLyricLineBase({
         <Animated.Text
             allowFontScaling={false}
             onLayout={handleLayout}
+            onPress={onPress ? () => onPress(index) : undefined}
             style={[
                 styles.line,
                 attached && styles.attached,
@@ -214,6 +218,7 @@ const StaticLyricLine = memo(function StaticLyricLineBase({
     romanizationSize,
     attached,
     onLayout,
+    onPress,
 }: LyricLineProps) {
     const handleLayout = (e: LayoutChangeEvent) => {
         const { y, height } = e.nativeEvent.layout;
@@ -223,6 +228,7 @@ const StaticLyricLine = memo(function StaticLyricLineBase({
         <Text
             allowFontScaling={false}
             onLayout={handleLayout}
+            onPress={onPress ? () => onPress(index) : undefined}
             style={[
                 styles.line,
                 attached && styles.attached,
@@ -309,6 +315,7 @@ const ClockedLyricLineBase = memo(function ClockedLyricLineInner({
     romanizationSize,
     attached,
     onLayout,
+    onPress,
     clock,
     start,
     liveEnd,
@@ -376,6 +383,7 @@ const ClockedLyricLineBase = memo(function ClockedLyricLineInner({
         <Animated.Text
             allowFontScaling={false}
             onLayout={handleLayout}
+            onPress={onPress ? () => onPress(index) : undefined}
             style={[
                 styles.line,
                 attached && styles.attached,

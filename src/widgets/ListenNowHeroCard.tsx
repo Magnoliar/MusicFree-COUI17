@@ -1,5 +1,5 @@
 /**
- * 「此刻」旗舰首屏英雄拼贴卡 + 横向「继续聆听」封面画廊
+ * 「此刻」音流级全幅 2x2 拼贴英雄卡 + 无框大封面「继续聆听」画廊
  */
 import { LinearGradient } from 'expo-linear-gradient';
 import { useMemo } from 'react';
@@ -14,6 +14,7 @@ import {
 
 import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
+import { Image } from '@/components/ui/Image';
 import { MediaCover } from '@/components/ui/MediaCover';
 import { useHistory } from '@/core/history';
 import {
@@ -25,21 +26,30 @@ import { layout } from '@/design';
 import { CouiCard, useCouiTheme } from '@/theme/coui17';
 import { firstNonBlank } from '@/utils/text';
 
-/** 2x2 封面拼贴大画幅每日推荐英雄卡 */
+function formatShortDate(dateKey?: string): string {
+    if (!dateKey) {
+        return '今日';
+    }
+    const parts = dateKey.split('-');
+    if (parts.length >= 3) {
+        return `${parts[1]}/${parts[2]}`;
+    }
+    return dateKey;
+}
+
+/** 满幅 2x2 封面拼贴每日定制英雄卡 */
 export function ListenNowHeroCard({
     daily,
     tracks,
     refreshing,
     onPlayAll,
     onRefresh,
-    onOpenCustomize,
 }: {
     daily: DailyRecommendResponse | null;
     tracks: readonly RecommendedTrack[];
     refreshing: boolean;
     onPlayAll: () => void;
     onRefresh: () => void;
-    onOpenCustomize: () => void;
 }) {
     const { colors, isDark } = useCouiTheme();
 
@@ -59,52 +69,57 @@ export function ListenNowHeroCard({
     }, [tracks]);
 
     const overlayColors: readonly [string, string] = isDark
-        ? ['rgba(18, 22, 32, 0.25)', 'rgba(10, 12, 18, 0.90)']
-        : ['rgba(16, 28, 48, 0.18)', 'rgba(12, 20, 34, 0.84)'];
+        ? ['rgba(12, 14, 20, 0.14)', 'rgba(8, 10, 14, 0.84)']
+        : ['rgba(14, 22, 36, 0.10)', 'rgba(10, 16, 26, 0.78)'];
 
     return (
-        <CouiCard style={styles.heroCard}>
-            <View style={styles.heroBgWrap}>
-                {collageArtworks.length >= 4 ? (
-                    <View style={styles.collageGrid}>
-                        {collageArtworks.map((src, idx) => (
-                            <View
-                                key={`${src}-${idx}`}
-                                style={styles.collageCell}
-                            >
-                                <MediaCover
-                                    source={src}
-                                    fallbackIcon="disc-3"
-                                    size={112}
-                                    radius={0}
-                                />
-                            </View>
-                        ))}
-                    </View>
-                ) : (
-                    <View
-                        style={[
-                            styles.heroSolidFallback,
-                            { backgroundColor: colors.primary },
-                        ]}
+        <View style={styles.heroOuter}>
+            <CouiCard style={styles.heroCard}>
+                <View style={styles.heroBgWrap}>
+                    {collageArtworks.length >= 4 ? (
+                        <View style={styles.collageGrid}>
+                            {collageArtworks.map((src, idx) => (
+                                <View
+                                    key={`${src}-${idx}`}
+                                    style={styles.collageCell}
+                                >
+                                    <Image
+                                        source={src}
+                                        contentFit="cover"
+                                        style={styles.collageImg}
+                                    />
+                                </View>
+                            ))}
+                        </View>
+                    ) : collageArtworks.length >= 1 ? (
+                        <Image
+                            source={collageArtworks[0]!}
+                            contentFit="cover"
+                            style={StyleSheet.absoluteFill}
+                        />
+                    ) : (
+                        <View
+                            style={[
+                                styles.heroSolidFallback,
+                                { backgroundColor: colors.primary },
+                            ]}
+                        />
+                    )}
+                    <LinearGradient
+                        colors={overlayColors}
+                        style={StyleSheet.absoluteFill}
                     />
-                )}
-                <LinearGradient
-                    colors={overlayColors}
-                    style={StyleSheet.absoluteFill}
-                />
 
-                <View style={styles.heroTopActions}>
-                    <View style={styles.heroTagPill}>
-                        <Text style={styles.heroTagText}>
-                            {daily?.dateKey ?? '今日'}
-                        </Text>
-                    </View>
-                    <View style={styles.heroActionGroup}>
+                    <View style={styles.heroTopActions}>
+                        <View style={styles.heroTagPill}>
+                            <Text style={styles.heroTagText}>
+                                {formatShortDate(daily?.dateKey)}
+                            </Text>
+                        </View>
                         <Pressable
                             onPress={onRefresh}
                             disabled={refreshing}
-                            accessibilityLabel="换一批推荐"
+                            accessibilityLabel="换一批"
                             style={styles.heroCircleBtn}
                         >
                             {refreshing ? (
@@ -120,52 +135,28 @@ export function ListenNowHeroCard({
                                 />
                             )}
                         </Pressable>
+                    </View>
+
+                    <View style={styles.heroBottomRow}>
+                        <Text numberOfLines={1} style={styles.heroTitle}>
+                            {daily?.scenarioPrompt ? '场景精选' : '每日定制'}
+                        </Text>
                         <Pressable
-                            onPress={onOpenCustomize}
-                            accessibilityLabel="定制推荐偏好"
-                            style={styles.heroCircleBtn}
+                            onPress={onPlayAll}
+                            disabled={tracks.length === 0}
+                            accessibilityLabel="全部播放"
+                            style={styles.heroPlayCircle}
                         >
-                            <Icon
-                                name="sliders-vertical"
-                                size="sm"
-                                color="#FFFFFF"
-                            />
+                            <Icon name="play" size="md" color="#111111" />
                         </Pressable>
                     </View>
                 </View>
-
-                <View style={styles.heroBottomRow}>
-                    <View style={styles.heroTextCol}>
-                        <Text numberOfLines={1} style={styles.heroTitle}>
-                            {daily?.scenarioPrompt
-                                ? '场景定制电台'
-                                : `每日定制 ${daily?.count ?? 50} 首`}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.heroSub}>
-                            {daily?.scenarioPrompt
-                                ? daily.scenarioPrompt
-                                : `遗珠 ${
-                                      daily?.breakdown.nas_gem ?? 0
-                                  } | 声学 ${
-                                      daily?.breakdown.embeat ?? 0
-                                  } | AI ${daily?.breakdown.llm ?? 0}`}
-                        </Text>
-                    </View>
-                    <Pressable
-                        onPress={onPlayAll}
-                        disabled={tracks.length === 0}
-                        accessibilityLabel="播放每日定制全部曲目"
-                        style={styles.heroPlayCircle}
-                    >
-                        <Icon name="play" size="md" color="#111111" />
-                    </Pressable>
-                </View>
-            </View>
-        </CouiCard>
+            </CouiCard>
+        </View>
     );
 }
 
-/** 「继续聆听」横向 120dp 超椭圆大封面画廊 */
+/** 「继续聆听」音流级无框 124dp 封面横向画廊 */
 export function ContinueListeningRow() {
     const history = useHistory();
     const { colors } = useCouiTheme();
@@ -208,8 +199,8 @@ export function ContinueListeningRow() {
                             <MediaCover
                                 source={item.artwork}
                                 fallbackIcon="disc-3"
-                                size={118}
-                                radius={18}
+                                size={124}
+                                radius={16}
                             />
                             <Text
                                 numberOfLines={1}
@@ -224,7 +215,7 @@ export function ContinueListeningRow() {
                                 numberOfLines={1}
                                 style={[
                                     styles.albumArtist,
-                                    { color: colors.onSurfaceVariantSummary },
+                                    { color: colors.onSurfaceSecondary },
                                 ]}
                             >
                                 {artist}
@@ -238,8 +229,11 @@ export function ContinueListeningRow() {
 }
 
 const styles = StyleSheet.create({
+    heroOuter: {
+        paddingHorizontal: layout.screenGutter,
+    },
     heroCard: {
-        height: 204,
+        height: 212,
     },
     heroBgWrap: {
         flex: 1,
@@ -255,12 +249,14 @@ const styles = StyleSheet.create({
         width: '50%',
         height: '50%',
         overflow: 'hidden',
-        alignItems: 'center',
-        justifyContent: 'center',
+    },
+    collageImg: {
+        width: '100%',
+        height: '100%',
     },
     heroSolidFallback: {
         ...StyleSheet.absoluteFill,
-        opacity: 0.85,
+        opacity: 0.9,
     },
     heroTopActions: {
         flexDirection: 'row',
@@ -271,23 +267,20 @@ const styles = StyleSheet.create({
         height: 26,
         paddingHorizontal: 10,
         borderRadius: 13,
-        backgroundColor: 'rgba(0, 0, 0, 0.36)',
+        backgroundColor: 'rgba(0, 0, 0, 0.34)',
         justifyContent: 'center',
     },
     heroTagText: {
         color: '#FFFFFF',
-        fontSize: 11.5,
+        fontSize: 12,
         fontWeight: '600',
-    },
-    heroActionGroup: {
-        flexDirection: 'row',
-        gap: 8,
+        fontVariant: ['tabular-nums'],
     },
     heroCircleBtn: {
         width: 34,
         height: 34,
         borderRadius: 17,
-        backgroundColor: 'rgba(0, 0, 0, 0.38)',
+        backgroundColor: 'rgba(0, 0, 0, 0.36)',
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -297,18 +290,12 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         gap: 12,
     },
-    heroTextCol: {
-        flex: 1,
-        gap: 3,
-    },
     heroTitle: {
+        flex: 1,
         color: '#FFFFFF',
-        fontSize: 22,
+        fontSize: 24,
         fontWeight: '700',
-    },
-    heroSub: {
-        color: 'rgba(255, 255, 255, 0.82)',
-        fontSize: 12,
+        letterSpacing: -0.3,
     },
     heroPlayCircle: {
         width: 48,
@@ -319,31 +306,31 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     continueWrap: {
-        marginTop: 4,
+        marginTop: 2,
     },
     blockTitle: {
-        fontSize: 16,
+        fontSize: 17,
         fontWeight: '700',
         marginBottom: 10,
-        paddingHorizontal: 2,
+        paddingHorizontal: layout.screenGutter + 2,
     },
     continueScroll: {
+        paddingHorizontal: layout.screenGutter,
         gap: 12,
-        paddingRight: layout.screenGutter,
     },
     albumCard: {
-        width: 118,
+        width: 124,
     },
     pressed: {
         opacity: 0.82,
     },
     albumTitle: {
-        fontSize: 13,
+        fontSize: 13.5,
         fontWeight: '600',
         marginTop: 7,
     },
     albumArtist: {
-        fontSize: 11.5,
-        marginTop: 1,
+        fontSize: 12,
+        marginTop: 2,
     },
 });

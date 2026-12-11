@@ -169,6 +169,8 @@ export interface ConfigSchema {
     'nas.preferLosslessForNas': boolean;
     /** 底部主导航默认启动首屏：discover=此刻，library=曲库，me=我的 */
     'interface.defaultHomeTab': 'discover' | 'library' | 'me';
+    /** 全局自定义强调色（#RRGGBB）；未设或为空时沿用默认 ColorOS 蓝 */
+    'appearance.accentColor': string;
 }
 
 export type ConfigKey = keyof ConfigSchema;
@@ -364,6 +366,7 @@ export const configRules = {
     'nas.hoardOnPlay80': isBoolean,
     'nas.preferLosslessForNas': isBoolean,
     'interface.defaultHomeTab': oneOf('discover', 'library', 'me'),
+    'appearance.accentColor': stringMatching(/^#[0-9a-f]{6}$/i),
 } satisfies {
     [K in ConfigKey]: (value: unknown) => value is ConfigSchema[K];
 };

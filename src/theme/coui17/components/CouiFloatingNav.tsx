@@ -1,7 +1,6 @@
 /**
- * COUI 17 底部三段分离式悬浮液态玻璃胶囊导航栏
- * 1:1 对齐 COBO Shell.kt / BottomFloatingAccessoryNavigationBar：
- * 左侧 56dp 独立玻璃圆钮 + 中央 56dp 悬浮玻璃三标签胶囊 + 右侧 56dp 独立玻璃圆钮
+ * COUI 17 底部两段/三段自适应悬浮液态玻璃胶囊导航栏
+ * 两段式主架构：左侧主三标签毛玻璃胶囊 + 右侧 10dp 呼吸间距接 56dp 独立玻璃圆钮（常态搜索 / 下滑收折变封面播放球）
  */
 import { type ReactNode, type RefObject } from 'react';
 import {
@@ -58,18 +57,17 @@ function FloatingNavCell({
         transform: [{ scale: scale.value }],
     }));
 
-    // 对齐 COBO 选中态视觉：高对比实体色 + 微弱高亮胶囊衬底，非选中退为次级灰度
-    const contentColor = active ? colors.onSurface : colors.labelPrimaryVariant;
+    const contentColor = active ? colors.primary : colors.labelPrimaryVariant;
     const activePillBg = isDark
-        ? 'rgba(255, 255, 255, 0.13)'
-        : 'rgba(0, 0, 0, 0.055)';
+        ? 'rgba(255, 255, 255, 0.12)'
+        : 'rgba(0, 0, 0, 0.05)';
 
     return (
         <Pressable
             onPress={item.onPress}
             onLongPress={item.onLongPress}
             onPressIn={() => {
-                scale.value = withSpring(0.91, COUI_PRESS_SPRING);
+                scale.value = withSpring(0.92, COUI_PRESS_SPRING);
             }}
             onPressOut={() => {
                 scale.value = withSpring(1, COUI_RELEASE_SPRING);
@@ -84,7 +82,7 @@ function FloatingNavCell({
                     styles.cellInner,
                     {
                         height: dimens.floatingNavItemHeight,
-                        maxWidth: dimens.floatingNavItemMaxWidth,
+                        maxWidth: 86,
                         borderRadius: dimens.floatingNavItemHeight / 2,
                         backgroundColor: active ? activePillBg : 'transparent',
                     },
@@ -93,10 +91,8 @@ function FloatingNavCell({
             >
                 <Icon
                     name={item.icon}
-                    size={21}
-                    color={
-                        active ? colors.onSurface : colors.labelPrimaryVariant
-                    }
+                    size={20}
+                    color={active ? colors.primary : colors.labelPrimaryVariant}
                 />
                 <Text
                     numberOfLines={1}
@@ -115,7 +111,7 @@ function FloatingNavCell({
     );
 }
 
-/** ColorOS 17 / COBO 三段分离式悬浮毛玻璃胶囊导航栏 */
+/** ColorOS 17 / COBO 自适应悬浮毛玻璃胶囊导航栏 */
 export function CouiFloatingNav({
     items,
     activeKey,
@@ -125,14 +121,15 @@ export function CouiFloatingNav({
     style,
 }: CouiFloatingNavProps) {
     const { dimens } = useCouiTheme();
-    const hasAccessories = Boolean(startAccessory || endAccessory);
+    const hasBoth = Boolean(startAccessory && endAccessory);
+    const hasOneSide = Boolean(startAccessory || endAccessory) && !hasBoth;
 
     return (
         <View
             pointerEvents="box-none"
             style={[
                 styles.dockRow,
-                hasAccessories ? styles.dockRowSplit : null,
+                hasBoth || hasOneSide ? styles.dockRowSplit : null,
                 style,
             ]}
         >
@@ -146,7 +143,11 @@ export function CouiFloatingNav({
                 style={[
                     styles.pillOuter,
                     { height: dimens.floatingNavHeight },
-                    hasAccessories ? styles.pillCenterSplit : styles.pillFull,
+                    hasBoth
+                        ? styles.pillCenterThree
+                        : hasOneSide
+                        ? styles.pillTwoPart
+                        : styles.pillFull,
                 ]}
                 contentStyle={styles.pillRow}
             >
@@ -183,8 +184,11 @@ const styles = StyleSheet.create({
     pillOuter: {
         flex: 1,
     },
-    pillCenterSplit: {
+    pillCenterThree: {
         maxWidth: 232,
+    },
+    pillTwoPart: {
+        maxWidth: 320,
     },
     pillFull: {
         maxWidth: 320,

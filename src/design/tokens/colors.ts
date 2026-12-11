@@ -181,7 +181,7 @@ export const lightColors: Colors = {
 };
 
 export const darkColors: Colors = {
-    background: palette.neutral950,
+    background: '#0c0c0e',
     surface: '#1c1c1e',
     surfaceVariant: '#2a2a2e',
     overlaySurface: '#1c1c1e',

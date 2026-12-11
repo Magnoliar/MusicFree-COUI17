@@ -1,10 +1,11 @@
 /**
- * 发现页子视图：场景电台（一句话定制 + 4 组预设）与歌单榜单广场入口
+ * 发现页紧凑横向「场景漫游」卡带与极简自定义场景弹窗
+ * 全卡无副标题，零解释性小字
  */
-import { useNavigation } from '@react-navigation/native';
-import { type ReactNode } from 'react';
+import { useState } from 'react';
 import {
     ActivityIndicator,
+    Modal,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -14,314 +15,269 @@ import {
 } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { usePlugins } from '@/core/plugin';
 import { layout } from '@/design';
 import { CouiCard, useCouiTheme } from '@/theme/coui17';
 
 import { SCENARIO_PRESETS } from './RecommendTrackRow';
 
-/** 发现页：场景电台标签内容 */
-export function DiscoverMoodView({
-    header,
-    topContentPad,
-    bottomPad,
-    customPrompt,
-    onChangePrompt,
+/** 横向紧凑场景漫游胶囊卡带 */
+export function MoodStripRow({
+    activePrompt,
     refreshing,
     onRunScenario,
 }: {
-    header: ReactNode;
-    topContentPad: number;
-    bottomPad: number;
-    customPrompt: string;
-    onChangePrompt: (v: string) => void;
+    activePrompt?: string | null;
     refreshing: boolean;
     onRunScenario: (prompt: string) => void;
 }) {
     const { colors, isDark } = useCouiTheme();
-    const promptInputBg = isDark
-        ? 'rgba(255,255,255,0.08)'
-        : 'rgba(0,0,0,0.045)';
+    const [promptModalVisible, setPromptModalVisible] = useState(false);
+    const [customInput, setCustomInput] = useState('');
+
+    const inputBg = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.045)';
+
+    const handleSubmitCustom = () => {
+        const clean = customInput.trim();
+        if (!clean) {
+            return;
+        }
+        setPromptModalVisible(false);
+        onRunScenario(clean);
+    };
 
     return (
-        <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={[
-                styles.scrollContainer,
-                { paddingTop: topContentPad, paddingBottom: bottomPad },
-            ]}
-        >
-            {header}
-            <CouiCard padding={16}>
-                <Text
-                    style={[styles.sectionTitle, { color: colors.onSurface }]}
-                >
-                    一句话定制专属电台
-                </Text>
-                <Text
-                    style={[
-                        styles.sectionSub,
-                        { color: colors.onSurfaceVariantSummary },
-                    ]}
-                >
-                    结合你的 NAS 红心画像与大模型品味策展，实时验真可播曲目
-                </Text>
-                <View style={styles.promptBar}>
-                    <TextInput
-                        value={customPrompt}
-                        onChangeText={onChangePrompt}
-                        placeholder="如：下雨天晚上开车听的柔和粤语或日系爵士"
-                        placeholderTextColor={colors.onSurfaceVariantSummary}
-                        style={[
-                            styles.promptInput,
-                            {
-                                backgroundColor: promptInputBg,
-                                color: colors.onSurface,
-                            },
-                        ]}
-                    />
-                    <Pressable
-                        onPress={() => onRunScenario(customPrompt.trim())}
-                        disabled={refreshing}
-                        style={[
-                            styles.goBtn,
-                            { backgroundColor: colors.primary },
-                        ]}
-                    >
-                        {refreshing ? (
-                            <ActivityIndicator
-                                size="small"
-                                color={colors.onPrimary}
-                            />
-                        ) : (
-                            <Text
+        <View style={styles.wrap}>
+            <Text style={[styles.blockTitle, { color: colors.onSurface }]}>
+                场景漫游
+            </Text>
+            <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.strip}
+            >
+                {SCENARIO_PRESETS.map(preset => {
+                    const selected =
+                        preset.prompt === ''
+                            ? !activePrompt
+                            : activePrompt === preset.prompt;
+                    return (
+                        <CouiCard
+                            key={preset.key}
+                            variant="tile"
+                            padding={12}
+                            onPress={() => onRunScenario(preset.prompt)}
+                            style={styles.moodCard}
+                        >
+                            <View
                                 style={[
-                                    styles.goText,
-                                    { color: colors.onPrimary },
+                                    styles.iconWell,
+                                    {
+                                        backgroundColor: selected
+                                            ? colors.primary
+                                            : colors.tertiaryContainer,
+                                    },
                                 ]}
                             >
-                                生成
+                                <Icon
+                                    name={preset.icon}
+                                    size="sm"
+                                    color={selected ? 'onPrimary' : 'primary'}
+                                />
+                            </View>
+                            <Text
+                                numberOfLines={1}
+                                style={[
+                                    styles.moodTitle,
+                                    {
+                                        color: selected
+                                            ? colors.primary
+                                            : colors.onSurface,
+                                    },
+                                ]}
+                            >
+                                {preset.title}
                             </Text>
-                        )}
-                    </Pressable>
-                </View>
-            </CouiCard>
+                        </CouiCard>
+                    );
+                })}
 
-            <View style={styles.presetGrid}>
-                {SCENARIO_PRESETS.map(preset => (
-                    <CouiCard
-                        key={preset.key}
-                        variant="tile"
-                        padding={15}
-                        onPress={() => onRunScenario(preset.prompt)}
-                        style={styles.presetCard}
-                    >
-                        <View
-                            style={[
-                                styles.presetIconWell,
-                                { backgroundColor: colors.tertiaryContainer },
-                            ]}
-                        >
-                            <Icon
-                                name={preset.icon}
-                                size="sm"
-                                color="primary"
-                            />
-                        </View>
-                        <Text
-                            style={[
-                                styles.presetTitle,
-                                { color: colors.onSurface },
-                            ]}
-                        >
-                            {preset.title}
-                        </Text>
-                        <Text
-                            numberOfLines={2}
-                            style={[
-                                styles.presetSub,
-                                { color: colors.onSurfaceVariantSummary },
-                            ]}
-                        >
-                            {preset.subtitle}
-                        </Text>
-                    </CouiCard>
-                ))}
-            </View>
-        </ScrollView>
-    );
-}
-
-/** 发现页：插件歌单与排行榜入口 */
-export function DiscoverExploreView({
-    header,
-    topContentPad,
-    bottomPad,
-}: {
-    header: ReactNode;
-    topContentPad: number;
-    bottomPad: number;
-}) {
-    const navigation = useNavigation();
-    const { colors } = useCouiTheme();
-    const plugins = usePlugins();
-
-    const recommendPluginsCount = plugins.filter(p =>
-        p.supportedMethods.has('getRecommendPlaylistsByTag'),
-    ).length;
-    const topListPluginsCount = plugins.filter(p =>
-        p.supportedMethods.has('getTopLists'),
-    ).length;
-
-    return (
-        <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={[
-                styles.scrollContainer,
-                { paddingTop: topContentPad, paddingBottom: bottomPad },
-            ]}
-        >
-            {header}
-            <CouiCard>
-                <Pressable
-                    onPress={() => navigation.navigate('RecommendPlaylists')}
-                    style={styles.exploreRow}
+                <CouiCard
+                    variant="tile"
+                    padding={12}
+                    onPress={() => setPromptModalVisible(true)}
+                    style={styles.moodCard}
                 >
                     <View
                         style={[
-                            styles.presetIconWell,
-                            { backgroundColor: colors.tertiaryContainer },
+                            styles.iconWell,
+                            { backgroundColor: colors.secondaryContainer },
                         ]}
                     >
-                        <Icon name="flame" size="md" color="primary" />
+                        <Icon name="pencil" size="sm" color="text" />
                     </View>
-                    <View style={styles.exploreMeta}>
-                        <Text
-                            style={[
-                                styles.presetTitle,
-                                { color: colors.onSurface },
-                            ]}
-                        >
-                            插件推荐歌单广场
-                        </Text>
-                        <Text
-                            style={[
-                                styles.presetSub,
-                                { color: colors.onSurfaceVariantSummary },
-                            ]}
-                        >
-                            已启用 {recommendPluginsCount} 个推荐音源分类浏览
-                        </Text>
-                    </View>
-                    <Icon
-                        name="chevron-right"
-                        size="sm"
-                        color="textSecondary"
-                    />
-                </Pressable>
+                    <Text
+                        numberOfLines={1}
+                        style={[styles.moodTitle, { color: colors.onSurface }]}
+                    >
+                        自由定制
+                    </Text>
+                </CouiCard>
+            </ScrollView>
+
+            <Modal
+                visible={promptModalVisible}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setPromptModalVisible(false)}
+            >
                 <View
                     style={[
-                        styles.exploreDivider,
-                        { backgroundColor: colors.dividerLine },
+                        styles.mask,
+                        { backgroundColor: colors.windowDimming },
                     ]}
-                />
-                <Pressable
-                    onPress={() => navigation.navigate('TopList')}
-                    style={styles.exploreRow}
                 >
+                    <Pressable
+                        style={StyleSheet.absoluteFill}
+                        onPress={() => setPromptModalVisible(false)}
+                    />
                     <View
                         style={[
-                            styles.presetIconWell,
-                            { backgroundColor: colors.successContainer },
+                            styles.dialog,
+                            { backgroundColor: colors.surfaceContainerHighest },
                         ]}
                     >
-                        <Icon name="trophy" size="md" color="success" />
-                    </View>
-                    <View style={styles.exploreMeta}>
                         <Text
                             style={[
-                                styles.presetTitle,
+                                styles.dialogTitle,
                                 { color: colors.onSurface },
                             ]}
                         >
-                            曲库歌单与热歌榜单
+                            场景电台
                         </Text>
-                        <Text
+                        <TextInput
+                            autoFocus
+                            value={customInput}
+                            onChangeText={setCustomInput}
+                            placeholder="如：下雨天晚上听的日系爵士"
+                            placeholderTextColor={
+                                colors.onSurfaceVariantSummary
+                            }
+                            onSubmitEditing={handleSubmitCustom}
                             style={[
-                                styles.presetSub,
-                                { color: colors.onSurfaceVariantSummary },
+                                styles.promptInput,
+                                {
+                                    backgroundColor: inputBg,
+                                    color: colors.onSurface,
+                                },
                             ]}
-                        >
-                            已连接 {topListPluginsCount} 个榜单与 Navidrome 147
-                            个歌单
-                        </Text>
+                        />
+                        <View style={styles.dialogActions}>
+                            <Pressable
+                                onPress={() => setPromptModalVisible(false)}
+                                style={[
+                                    styles.dialogBtn,
+                                    {
+                                        backgroundColor:
+                                            colors.secondaryContainer,
+                                    },
+                                ]}
+                            >
+                                <Text style={{ color: colors.onSurface }}>
+                                    取消
+                                </Text>
+                            </Pressable>
+                            <Pressable
+                                onPress={handleSubmitCustom}
+                                disabled={refreshing || !customInput.trim()}
+                                style={[
+                                    styles.dialogBtn,
+                                    { backgroundColor: colors.primary },
+                                ]}
+                            >
+                                {refreshing ? (
+                                    <ActivityIndicator
+                                        size="small"
+                                        color={colors.onPrimary}
+                                    />
+                                ) : (
+                                    <Text
+                                        style={{
+                                            color: colors.onPrimary,
+                                            fontWeight: '600',
+                                        }}
+                                    >
+                                        生成
+                                    </Text>
+                                )}
+                            </Pressable>
+                        </View>
                     </View>
-                    <Icon
-                        name="chevron-right"
-                        size="sm"
-                        color="textSecondary"
-                    />
-                </Pressable>
-            </CouiCard>
-        </ScrollView>
+                </View>
+            </Modal>
+        </View>
     );
 }
 
 const styles = StyleSheet.create({
-    scrollContainer: {
+    wrap: {
+        marginTop: 2,
+    },
+    blockTitle: {
+        fontSize: 17,
+        fontWeight: '700',
+        marginBottom: 10,
+        paddingHorizontal: layout.screenGutter + 2,
+    },
+    strip: {
         paddingHorizontal: layout.screenGutter,
+        gap: 10,
+    },
+    moodCard: {
+        width: 112,
+        height: 76,
+        justifyContent: 'space-between',
+    },
+    iconWell: {
+        width: 28,
+        height: 28,
+        borderRadius: 9,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    moodTitle: {
+        fontSize: 13.5,
+        fontWeight: '600',
+    },
+    mask: {
+        flex: 1,
+        justifyContent: 'center',
+        paddingHorizontal: 24,
+    },
+    dialog: {
+        borderRadius: 24,
+        padding: 20,
         gap: 14,
     },
-    sectionTitle: { fontSize: 16, fontWeight: '700' },
-    sectionSub: { fontSize: 12, marginTop: 4 },
-    promptBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginTop: 12,
+    dialogTitle: {
+        fontSize: 17,
+        fontWeight: '700',
     },
     promptInput: {
-        flex: 1,
-        height: 42,
-        borderRadius: 21,
+        height: 44,
+        borderRadius: 14,
         paddingHorizontal: 14,
-        fontSize: 13,
+        fontSize: 14,
     },
-    goBtn: {
-        height: 42,
-        paddingHorizontal: 18,
-        borderRadius: 21,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    goText: { fontWeight: '600', fontSize: 13 },
-    presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-    presetCard: {
-        width: '48%',
-        flexGrow: 1,
-        minHeight: 112,
-        gap: 8,
-    },
-    presetIconWell: {
-        width: 34,
-        height: 34,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    presetTitle: { fontSize: 15, fontWeight: '600' },
-    presetSub: { fontSize: 12, lineHeight: 16 },
-    exploreRow: {
+    dialogActions: {
         flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        gap: 12,
+        justifyContent: 'flex-end',
+        gap: 10,
     },
-    exploreMeta: { flex: 1, gap: 2 },
-    exploreDivider: {
-        height: 0.5,
-        marginLeft: 62,
-        marginRight: 16,
+    dialogBtn: {
+        height: 40,
+        paddingHorizontal: 18,
+        borderRadius: 20,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
 });

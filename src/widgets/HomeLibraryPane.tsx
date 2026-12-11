@@ -1,10 +1,10 @@
 /**
- * COUI 17 「曲库」视觉唱片架
- * 顶部单行 36dp 极简工具胶囊带 + 分段切换（歌单 | 红心 | 榜单）+ 2 列大封面歌单画廊（支持切回列表）
+ * COUI 17 音流级「曲库」唱片架
+ * 顶部 2x2 快捷功能砖格 + 无卡片包边 2 列满幅封面唱片架（支持切换纯列表）
  */
 import { useNavigation } from '@react-navigation/native';
 import { FlashList } from '@shopify/flash-list';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
     Pressable,
     ScrollView,
@@ -16,10 +16,8 @@ import {
 
 import { Icon } from '@/components/ui/Icon';
 import { MediaCover } from '@/components/ui/MediaCover';
-import { player } from '@/core/player';
+import { useHistory } from '@/core/history';
 import {
-    playlist,
-    useLoadedPlaylistDetail,
     useLocalPlaylists,
     useStarredPlaylists,
     type LocalPlaylist,
@@ -28,18 +26,13 @@ import {
 import { layout } from '@/design';
 import { useT } from '@/i18n';
 import { stash } from '@/infra/stash';
-import { CouiCard, CouiSegmented, useCouiTheme } from '@/theme/coui17';
+import { useCouiTheme } from '@/theme/coui17';
 import { mediaKey } from '@/utils/media';
-import { MusicRow } from '@/widgets/MusicRow';
-import { showMusicItemOptionsPanel } from '@/widgets/overlays/MusicItemOptionsPanel';
-import { PlayAllBar } from '@/widgets/PlayAllBar';
 
-import { LibraryChartsView, QuickToolStrip } from './HomeLibrarySubViews';
+import { LibraryQuickGrid } from './HomeLibrarySubViews';
 import { useScrollCollapse } from './hooks/useScrollCollapse';
 import { LocalPlaylistRow } from './LocalPlaylistRow';
 import { MediaRow } from './MediaRow';
-
-type LibrarySubTab = 'playlists' | 'favorite' | 'charts';
 
 type UnifiedPlaylistCard =
     | {
@@ -63,7 +56,7 @@ type UnifiedPlaylistCard =
           onPress: () => void;
       };
 
-/** ColorOS 17 视觉化「曲库」唱片架 */
+/** ColorOS 17 / 音流级「曲库」唱片架 */
 export function HomeLibraryPane({
     topContentPad,
     bottomPad,
@@ -75,27 +68,19 @@ export function HomeLibraryPane({
 }) {
     const t = useT();
     const navigation = useNavigation();
-    const { colors, isDark } = useCouiTheme();
+    const { colors } = useCouiTheme();
     const { width } = useWindowDimensions();
     const handleScroll = useScrollCollapse(onScrollCollapse);
 
     const local = useLocalPlaylists();
     const starred = useStarredPlaylists();
+    const history = useHistory();
     const favSheet = useMemo(
         () => local.find(p => p.kind === 'favorite'),
         [local],
     );
-    const favDetail = useLoadedPlaylistDetail(favSheet?.id ?? '');
-    const favSongs = favDetail?.musicList ?? [];
 
-    const [subTab, setSubTab] = useState<LibrarySubTab>('playlists');
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-
-    useEffect(() => {
-        if (subTab === 'favorite' && favSheet?.id && !favDetail) {
-            playlist.loadLocalPlaylist(favSheet.id).catch(() => {});
-        }
-    }, [subTab, favSheet?.id, favDetail]);
 
     const unifiedPlaylists = useMemo<UnifiedPlaylistCard[]>(() => {
         const localCards: UnifiedPlaylistCard[] = local.map(p => {
@@ -129,46 +114,45 @@ export function HomeLibraryPane({
         return [...localCards, ...starredCards];
     }, [local, navigation, starred, t]);
 
-    const cardTileSize = Math.floor((width - layout.screenGutter * 2 - 12) / 2);
+    const cardTileSize = Math.floor((width - layout.screenGutter * 2 - 14) / 2);
 
     const topSection = (
         <View style={styles.topSection}>
-            <QuickToolStrip />
-            <View style={styles.segActionRow}>
-                <View style={styles.segFlex}>
-                    <CouiSegmented<LibrarySubTab>
-                        compact
-                        value={subTab}
-                        onChange={setSubTab}
-                        options={[
-                            { value: 'playlists', label: '歌单' },
-                            { value: 'favorite', label: '红心' },
-                            { value: 'charts', label: '榜单' },
-                        ]}
-                    />
-                </View>
-                {subTab === 'playlists' ? (
-                    <Pressable
-                        onPress={() =>
-                            setViewMode(v => (v === 'grid' ? 'list' : 'grid'))
+            <LibraryQuickGrid
+                favoriteCount={favSheet?.musicCount ?? 0}
+                historyCount={history.length}
+                onOpenFavorite={() => {
+                    if (favSheet) {
+                        navigation.navigate('PlaylistDetail', {
+                            id: favSheet.id,
+                        });
+                    }
+                }}
+            />
+            <View style={styles.sectionHeaderRow}>
+                <Text
+                    style={[styles.sectionHeading, { color: colors.onSurface }]}
+                >
+                    我的歌单
+                </Text>
+                <Pressable
+                    onPress={() =>
+                        setViewMode(v => (v === 'grid' ? 'list' : 'grid'))
+                    }
+                    accessibilityLabel="切换歌单画廊或列表"
+                    style={[
+                        styles.layoutToggleBtn,
+                        { backgroundColor: colors.surfaceContainer },
+                    ]}
+                >
+                    <Icon
+                        name={
+                            viewMode === 'grid' ? 'list-checks' : 'folder-open'
                         }
-                        accessibilityLabel="切换歌单画廊或列表排版"
-                        style={[
-                            styles.layoutToggleBtn,
-                            { backgroundColor: colors.surfaceContainer },
-                        ]}
-                    >
-                        <Icon
-                            name={
-                                viewMode === 'grid'
-                                    ? 'list-checks'
-                                    : 'folder-open'
-                            }
-                            size="sm"
-                            color="text"
-                        />
-                    </Pressable>
-                ) : null}
+                        size="sm"
+                        color="text"
+                    />
+                </Pressable>
             </View>
         </View>
     );
@@ -193,12 +177,6 @@ export function HomeLibraryPane({
                         styles.rowCardSlice,
                         isFirst ? styles.radiusTop : null,
                         isLast ? styles.radiusBottom : null,
-                        isDark
-                            ? [
-                                  styles.darkBorder,
-                                  { borderColor: colors.cardHairline },
-                              ]
-                            : null,
                         { backgroundColor: colors.surfaceContainer },
                     ]}
                 >
@@ -214,85 +192,8 @@ export function HomeLibraryPane({
                 </View>
             );
         },
-        [colors, isDark, unifiedPlaylists.length],
+        [colors, unifiedPlaylists.length],
     );
-
-    if (subTab === 'favorite') {
-        return (
-            <FlashList
-                data={favSongs}
-                keyExtractor={item => mediaKey(item)}
-                onScroll={handleScroll}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{
-                    paddingTop: topContentPad,
-                    paddingBottom: bottomPad,
-                }}
-                ListHeaderComponent={
-                    <View>
-                        {topSection}
-                        <View style={styles.playAllWrap}>
-                            <PlayAllBar musicList={favSongs} />
-                        </View>
-                    </View>
-                }
-                renderItem={({ item, index }) => {
-                    const isFirst = index === 0;
-                    const isLast = index === favSongs.length - 1;
-                    return (
-                        <View
-                            style={[
-                                styles.rowCardSlice,
-                                isFirst ? styles.radiusTop : null,
-                                isLast ? styles.radiusBottom : null,
-                                { backgroundColor: colors.surfaceContainer },
-                            ]}
-                        >
-                            <MusicRow
-                                item={item}
-                                onPress={() => {
-                                    player
-                                        .replaceQueueAndPlay(item, favSongs)
-                                        .catch(() => {});
-                                }}
-                                onMore={() => {
-                                    showMusicItemOptionsPanel({
-                                        item,
-                                        source: favSheet
-                                            ? {
-                                                  kind: 'localPlaylist',
-                                                  playlistId: favSheet.id,
-                                              }
-                                            : { kind: 'generic' },
-                                    });
-                                }}
-                            />
-                            {!isLast ? (
-                                <View
-                                    style={[
-                                        styles.rowDivider,
-                                        { backgroundColor: colors.dividerLine },
-                                    ]}
-                                />
-                            ) : null}
-                        </View>
-                    );
-                }}
-            />
-        );
-    }
-
-    if (subTab === 'charts') {
-        return (
-            <LibraryChartsView
-                header={topSection}
-                topContentPad={topContentPad}
-                bottomPad={bottomPad}
-                onScroll={handleScroll}
-            />
-        );
-    }
 
     if (viewMode === 'list') {
         return (
@@ -325,11 +226,14 @@ export function HomeLibraryPane({
             {topSection}
             <View style={styles.galleryGrid}>
                 {unifiedPlaylists.map(card => (
-                    <CouiCard
+                    <Pressable
                         key={card.key}
-                        variant="tile"
                         onPress={card.onPress}
-                        style={[styles.galleryCard, { width: cardTileSize }]}
+                        style={({ pressed }) => [
+                            styles.galleryTile,
+                            { width: cardTileSize },
+                            pressed ? styles.pressed : null,
+                        ]}
                     >
                         <MediaCover
                             source={card.artwork}
@@ -337,7 +241,7 @@ export function HomeLibraryPane({
                                 card.isFavorite ? 'heart-filled' : 'list-music'
                             }
                             size={cardTileSize}
-                            radius={18}
+                            radius={16}
                         />
                         <View style={styles.galleryMeta}>
                             <Text
@@ -353,13 +257,13 @@ export function HomeLibraryPane({
                                 numberOfLines={1}
                                 style={[
                                     styles.gallerySub,
-                                    { color: colors.onSurfaceVariantSummary },
+                                    { color: colors.onSurfaceSecondary },
                                 ]}
                             >
                                 {card.subtitle}
                             </Text>
                         </View>
-                    </CouiCard>
+                    </Pressable>
                 ))}
             </View>
         </ScrollView>
@@ -368,17 +272,18 @@ export function HomeLibraryPane({
 
 const styles = StyleSheet.create({
     topSection: {
-        gap: 12,
-        paddingBottom: 14,
+        gap: 18,
+        paddingBottom: 12,
     },
-    segActionRow: {
+    sectionHeaderRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: layout.screenGutter,
-        gap: 10,
+        justifyContent: 'space-between',
+        paddingHorizontal: layout.screenGutter + 2,
     },
-    segFlex: {
-        flex: 1,
+    sectionHeading: {
+        fontSize: 17,
+        fontWeight: '700',
     },
     layoutToggleBtn: {
         width: 34,
@@ -391,15 +296,17 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         flexWrap: 'wrap',
         paddingHorizontal: layout.screenGutter,
-        gap: 12,
+        gap: 14,
     },
-    galleryCard: {
-        borderRadius: 20,
-        paddingBottom: 12,
+    galleryTile: {
+        marginBottom: 4,
+    },
+    pressed: {
+        opacity: 0.84,
     },
     galleryMeta: {
-        paddingHorizontal: 10,
-        paddingTop: 9,
+        paddingTop: 7,
+        paddingHorizontal: 2,
         gap: 2,
     },
     galleryTitle: {
@@ -421,16 +328,9 @@ const styles = StyleSheet.create({
         borderBottomLeftRadius: 24,
         borderBottomRightRadius: 24,
     },
-    darkBorder: {
-        borderWidth: 0.5,
-    },
     rowDivider: {
         height: 0.5,
         marginLeft: 72,
         marginRight: 16,
-    },
-    playAllWrap: {
-        marginHorizontal: layout.screenGutter,
-        marginBottom: 10,
     },
 });

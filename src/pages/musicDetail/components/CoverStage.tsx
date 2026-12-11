@@ -1,6 +1,6 @@
 /**
- * 沉浸播放页封面舞台（COUI 17 升级版）
- * 集成顶部可点按音源路由微标胶囊、大尺寸超椭圆封面、一键入库 NAS 胶囊状态与红心快控
+ * 沉浸播放页封面舞台（音流级极简重构版）
+ * 去除封面上方描边技术胶囊，支持点击封面直达歌词；歌手行内嵌极轻曲库/新歌标识与无边框音质入口
  */
 import { memo, useCallback, useState } from 'react';
 import {
@@ -45,6 +45,7 @@ interface CoverStageProps {
     artist?: string;
     platform?: string;
     maxSize?: number;
+    onCoverPress?: () => void;
 }
 
 const NO_REF = { platform: '', id: '' };
@@ -63,6 +64,7 @@ export const CoverStage = memo(function CoverStageBase({
     artist,
     platform,
     maxSize,
+    onCoverPress,
 }: CoverStageProps) {
     const { colors } = useCouiTheme();
     const current = useCurrentMusic();
@@ -86,20 +88,9 @@ export const CoverStage = memo(function CoverStageBase({
         );
     };
 
-    const isNasRoute =
-        routeInfo?.route === 'nas_direct' ||
-        routeInfo?.route === 'nas_fallback';
-    const routeLabel = routeInfo
-        ? routeInfo.route === 'nas_direct'
-            ? 'NAS 原盘'
-            : routeInfo.route === 'nas_fallback'
-            ? 'NAS 兜底'
-            : '线上直连'
-        : platform ?? '直连播放';
     const qualityBadge = routeInfo
         ? QUALITY_TEXT[routeInfo.quality] ?? routeInfo.quality.toUpperCase()
         : undefined;
-    const pillText = [routeLabel, qualityBadge].filter(Boolean).join(' | ');
 
     const isNavidromeTrack = Boolean(
         current?.platform.toLowerCase().includes('navidrome'),
@@ -114,104 +105,40 @@ export const CoverStage = memo(function CoverStageBase({
             return;
         }
         if (inNas) {
-            showToast('本曲已落盘至 NAS 曲库', { type: 'info' });
+            showToast('曲库已有本曲', { type: 'info' });
             return;
         }
         triggerManualHoard(current)
             .then(() => {
-                showToast('已加入 NAS 囤囤鼠入库队列', { type: 'success' });
+                showToast('已加入 NAS 入库队列', { type: 'success' });
             })
             .catch(() => {
-                showToast('入库任务提交失败', { type: 'error' });
+                showToast('提交失败', { type: 'error' });
             });
     }, [current, inNas]);
 
     const handleStrategyChange = useCallback(
         (next: PlaybackPriorityStrategy) => {
             setPlaybackPriorityStrategy(next);
-            showToast('已切换播放路由策略，下次切歌生效', { type: 'info' });
+            showToast('下次切歌生效', { type: 'info' });
         },
         [],
     );
 
     return (
         <View style={styles.wrap}>
-            <View style={styles.routeBar}>
-                <Pressable
-                    onPress={() => setRouteSheetVisible(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`查看或切换音源路线 ${pillText}`}
-                    style={({ pressed }) => [
-                        styles.routePill,
-                        pressed ? styles.pillPressed : null,
-                    ]}
-                >
-                    <View
-                        style={[
-                            styles.routeDot,
-                            {
-                                backgroundColor: isNasRoute
-                                    ? colors.success
-                                    : colors.primary,
-                            },
-                        ]}
-                    />
-                    <RNText numberOfLines={1} style={styles.routePillText}>
-                        {pillText}
-                    </RNText>
-                    <Icon
-                        name="chevron-right"
-                        size="xs"
-                        color="coverTextSecondary"
-                    />
-                </Pressable>
-                {current ? (
-                    <Pressable
-                        onPress={handleQuickHoard}
-                        accessibilityRole="button"
-                        accessibilityLabel={inNas ? '已落盘 NAS' : '入库 NAS'}
-                        style={({ pressed }) => [
-                            styles.hoardPill,
-                            {
-                                backgroundColor: inNas
-                                    ? 'rgba(52, 199, 116, 0.20)'
-                                    : 'rgba(255, 255, 255, 0.13)',
-                                borderColor: inNas
-                                    ? 'rgba(52, 199, 116, 0.42)'
-                                    : 'rgba(255, 255, 255, 0.22)',
-                            },
-                            pressed ? styles.pillPressed : null,
-                        ]}
-                    >
-                        <Icon
-                            name={
-                                inNas
-                                    ? 'check'
-                                    : nasStatus === 'syncing'
-                                    ? 'refresh-cw'
-                                    : 'database'
-                            }
-                            size="xs"
-                            color={inNas ? 'success' : 'coverText'}
-                        />
-                        <RNText
-                            style={[
-                                styles.hoardPillText,
-                                { color: inNas ? colors.success : '#FFFFFF' },
-                            ]}
-                        >
-                            {inNas
-                                ? '已落盘'
-                                : nasStatus === 'syncing'
-                                ? '同步中'
-                                : '存 NAS'}
-                        </RNText>
-                    </Pressable>
-                ) : null}
-            </View>
-
             <View style={styles.artArea} onLayout={onArtLayout}>
-                <PlayerCoverArt artwork={artwork} size={size} />
+                {onCoverPress ? (
+                    <Pressable
+                        onPress={onCoverPress}
+                        accessibilityRole="button"
+                        accessibilityLabel="查看歌词"
+                    >
+                        <PlayerCoverArt artwork={artwork} size={size} />
+                    </Pressable>
+                ) : (
+                    <PlayerCoverArt artwork={artwork} size={size} />
+                )}
             </View>
 
             <View style={styles.meta}>
@@ -227,6 +154,34 @@ export const CoverStage = memo(function CoverStageBase({
                             {title}
                         </Text>
                         <View style={styles.subline}>
+                            {current ? (
+                                <Pressable
+                                    onPress={handleQuickHoard}
+                                    hitSlop={8}
+                                    accessibilityLabel={
+                                        inNas ? '曲库已有' : '存入 NAS 曲库'
+                                    }
+                                    style={styles.originBtn}
+                                >
+                                    {inNas ? (
+                                        <Icon
+                                            name="database"
+                                            size={12}
+                                            color="success"
+                                        />
+                                    ) : (
+                                        <View
+                                            style={[
+                                                styles.newDot,
+                                                {
+                                                    backgroundColor:
+                                                        colors.primary,
+                                                },
+                                            ]}
+                                        />
+                                    )}
+                                </Pressable>
+                            ) : null}
                             {artist ? (
                                 <Text
                                     size="md"
@@ -237,6 +192,18 @@ export const CoverStage = memo(function CoverStageBase({
                                 >
                                     {artist}
                                 </Text>
+                            ) : null}
+                            {qualityBadge ? (
+                                <Pressable
+                                    onPress={() => setRouteSheetVisible(true)}
+                                    hitSlop={8}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`切换音源路线 ${qualityBadge}`}
+                                >
+                                    <RNText style={styles.qualityMicro}>
+                                        {qualityBadge}
+                                    </RNText>
+                                </Pressable>
                             ) : null}
                         </View>
                     </View>
@@ -253,10 +220,11 @@ export const CoverStage = memo(function CoverStageBase({
                                             });
                                         });
                                 }}
+                                hitSlop={8}
                                 accessibilityLabel={
                                     isFav ? '取消红心收藏' : '红心收藏'
                                 }
-                                style={styles.metaGlassBtn}
+                                style={styles.metaIconBtn}
                             >
                                 <Icon
                                     name={isFav ? 'heart-filled' : 'heart'}
@@ -272,8 +240,9 @@ export const CoverStage = memo(function CoverStageBase({
                                         showPlaybackRate: true,
                                     })
                                 }
+                                hitSlop={8}
                                 accessibilityLabel="曲目更多选项"
-                                style={styles.metaGlassBtn}
+                                style={styles.metaIconBtn}
                             >
                                 <Icon
                                     name="ellipsis-vertical"
@@ -288,7 +257,7 @@ export const CoverStage = memo(function CoverStageBase({
 
             <CouiSheet
                 visible={routeSheetVisible}
-                title="当前曲目音源路线"
+                title="音源路线"
                 subtitle={
                     routeInfo
                         ? `${routeInfo.sourcePlatform} | ${
@@ -299,14 +268,6 @@ export const CoverStage = memo(function CoverStageBase({
                 onClose={() => setRouteSheetVisible(false)}
             >
                 <CouiCard padding={16}>
-                    <RNText
-                        style={[
-                            styles.sheetLabel,
-                            { color: colors.onSurfaceVariantSummary },
-                        ]}
-                    >
-                        全局播放优先级策略
-                    </RNText>
                     <CouiSegmented<PlaybackPriorityStrategy>
                         value={strategy}
                         onChange={handleStrategyChange}
@@ -316,18 +277,6 @@ export const CoverStage = memo(function CoverStageBase({
                             { value: 'source-only', label: '仅原来源' },
                         ]}
                     />
-                    <RNText
-                        style={[
-                            styles.sheetHint,
-                            { color: colors.onSurfaceSecondary },
-                        ]}
-                    >
-                        {routeInfo?.fallbackReason
-                            ? `路由说明：${routeInfo.fallbackReason}`
-                            : isNasRoute
-                            ? '当前正由自家 Navidrome 无损原盘直接提供音频流。'
-                            : '当前优先走线上高速直链，失效时自动回落至自家 Navidrome 曲库。'}
-                    </RNText>
                 </CouiCard>
             </CouiSheet>
         </View>
@@ -338,53 +287,34 @@ const styles = StyleSheet.create({
     wrap: {
         flex: 1,
     },
-    routeBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        paddingTop: 2,
-        paddingBottom: 8,
-    },
     metaCircleActions: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: 6,
         marginTop: 2,
     },
-    metaGlassBtn: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        backgroundColor: 'rgba(255, 255, 255, 0.14)',
-        borderWidth: 0.5,
-        borderColor: 'rgba(255, 255, 255, 0.22)',
+    metaIconBtn: {
+        width: 36,
+        height: 36,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    routePill: {
-        flexDirection: 'row',
+    originBtn: {
+        width: 16,
+        height: 16,
         alignItems: 'center',
-        gap: 6,
-        height: 28,
-        paddingHorizontal: 12,
-        borderRadius: 14,
-        backgroundColor: 'rgba(255, 255, 255, 0.13)',
-        borderWidth: 0.5,
-        borderColor: 'rgba(255, 255, 255, 0.22)',
+        justifyContent: 'center',
     },
-    routeDot: {
+    newDot: {
         width: 6,
         height: 6,
         borderRadius: 3,
     },
-    routePillText: {
-        fontSize: 12,
-        fontWeight: '500',
-        color: 'rgba(255, 255, 255, 0.92)',
-    },
-    pillPressed: {
-        opacity: 0.72,
+    qualityMicro: {
+        fontSize: 11.5,
+        fontWeight: '600',
+        color: 'rgba(255, 255, 255, 0.65)',
+        marginLeft: 4,
     },
     artArea: {
         flex: 1,
@@ -408,34 +338,10 @@ const styles = StyleSheet.create({
     subline: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: space.xs,
+        gap: 6,
         marginTop: space.sm,
     },
     artist: {
         flexShrink: 1,
-    },
-    hoardPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        height: 28,
-        paddingHorizontal: 10,
-        borderRadius: 14,
-        borderWidth: 0.5,
-        flexShrink: 0,
-    },
-    hoardPillText: {
-        fontSize: 12,
-        fontWeight: '600',
-    },
-    sheetLabel: {
-        fontSize: 12,
-        fontWeight: '500',
-        marginBottom: 10,
-    },
-    sheetHint: {
-        fontSize: 13,
-        lineHeight: 19,
-        marginTop: 12,
     },
 });

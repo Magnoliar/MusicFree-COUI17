@@ -1,254 +1,200 @@
 /**
- * 「曲库」视觉唱片架子视图：顶部 36dp 横向工具胶囊带与榜单入口卡
+ * 「曲库」2x2 快捷功能砖格：图标 + 短标题 + 数字，零解释性小字
  */
 import { useNavigation } from '@react-navigation/native';
-import {
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-} from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
-import { isDownloadSupported } from '@/core/download';
 import { layout } from '@/design';
 import { CouiCard, useCouiTheme } from '@/theme/coui17';
+import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
 
-import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
+import type { IconName } from '@/components/ui/icons.generated';
 
-/** 顶部单行 36dp 极简工具胶囊带 */
-export function QuickToolStrip() {
+interface QuickTileSpec {
+    key: string;
+    icon: IconName;
+    title: string;
+    countText?: string;
+    tone: 'danger' | 'warning' | 'primary' | 'success';
+    onPress: () => void;
+}
+
+/** 曲库顶部 2x2 快捷砖格 */
+export function LibraryQuickGrid({
+    favoriteCount,
+    historyCount,
+    onOpenFavorite,
+}: {
+    favoriteCount: number;
+    historyCount: number;
+    onOpenFavorite: () => void;
+}) {
     const navigation = useNavigation();
-    const { colors } = useCouiTheme();
+    const { colors, isDark } = useCouiTheme();
 
-    const chips = [
-        ...(Platform.OS === 'android'
-            ? [
-                  {
-                      key: 'local',
-                      icon: 'folder-open' as const,
-                      label: '本地音乐',
-                      onPress: () => navigation.navigate('LocalMusic'),
-                  },
-              ]
-            : []),
-        ...(isDownloadSupported
-            ? [
-                  {
-                      key: 'download',
-                      icon: 'download' as const,
-                      label: '下载管理',
-                      onPress: () => navigation.navigate('DownloadManager'),
-                  },
-              ]
-            : []),
+    const toneColors: Record<
+        QuickTileSpec['tone'],
+        { bg: string; icon: 'danger' | 'warning' | 'primary' | 'success' }
+    > = {
+        danger: {
+            bg: isDark ? 'rgba(255,108,97,0.18)' : 'rgba(219,56,44,0.12)',
+            icon: 'danger',
+        },
+        warning: {
+            bg: isDark ? 'rgba(255,160,51,0.18)' : 'rgba(217,119,6,0.12)',
+            icon: 'warning',
+        },
+        primary: {
+            bg: colors.tertiaryContainer,
+            icon: 'primary',
+        },
+        success: {
+            bg: isDark ? 'rgba(52,199,116,0.18)' : 'rgba(30,168,90,0.12)',
+            icon: 'success',
+        },
+    };
+
+    const openChartsHub = () => {
+        showActionSheetPanel({
+            title: '榜单与广场',
+            items: [
+                {
+                    icon: 'trophy',
+                    label: '热歌榜单',
+                    onPress: () => navigation.navigate('TopList'),
+                },
+                {
+                    icon: 'flame',
+                    label: '推荐歌单广场',
+                    onPress: () => navigation.navigate('RecommendPlaylists'),
+                },
+            ],
+        });
+    };
+
+    const tiles: QuickTileSpec[] = [
+        {
+            key: 'favorite',
+            icon: 'heart-filled',
+            title: '我喜欢的',
+            countText: `${favoriteCount}`,
+            tone: 'danger',
+            onPress: onOpenFavorite,
+        },
         {
             key: 'history',
-            icon: 'history' as const,
-            label: '最近播放',
+            icon: 'history',
+            title: '最近播放',
+            countText: `${historyCount}`,
+            tone: 'warning',
             onPress: () => navigation.navigate('History'),
         },
         {
-            key: 'nas',
-            icon: 'database' as const,
-            label: 'NAS 同步',
-            onPress: () => navigation.navigate('Settings'),
+            key: 'local',
+            icon: Platform.OS === 'android' ? 'folder-open' : 'download',
+            title: Platform.OS === 'android' ? '本地音乐' : '下载管理',
+            tone: 'primary',
+            onPress: () =>
+                navigation.navigate(
+                    Platform.OS === 'android'
+                        ? 'LocalMusic'
+                        : 'DownloadManager',
+                ),
+        },
+        {
+            key: 'charts',
+            icon: 'trophy',
+            title: '榜单广场',
+            tone: 'success',
+            onPress: openChartsHub,
         },
     ];
 
     return (
-        <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipStrip}
-        >
-            {chips.map(c => (
-                <CouiCard
-                    key={c.key}
-                    variant="tile"
-                    onPress={c.onPress}
-                    style={styles.toolChip}
-                >
-                    <View style={styles.toolChipInner}>
-                        <Icon name={c.icon} size="xs" color="primary" />
-                        <Text
-                            style={[
-                                styles.toolChipText,
-                                { color: colors.onSurface },
-                            ]}
-                        >
-                            {c.label}
-                        </Text>
-                    </View>
-                </CouiCard>
-            ))}
-        </ScrollView>
-    );
-}
-
-/** 曲库榜单分段视图 */
-export function LibraryChartsView({
-    header,
-    topContentPad,
-    bottomPad,
-    onScroll,
-}: {
-    header: React.ReactNode;
-    topContentPad: number;
-    bottomPad: number;
-    onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
-}) {
-    const navigation = useNavigation();
-    const { colors } = useCouiTheme();
-
-    return (
-        <ScrollView
-            onScroll={onScroll}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={[
-                styles.scrollPad,
-                { paddingTop: topContentPad, paddingBottom: bottomPad },
-            ]}
-        >
-            {header}
-            <CouiCard>
-                <Pressable
-                    onPress={() => navigation.navigate('TopList')}
-                    style={styles.chartRow}
-                >
-                    <View
-                        style={[
-                            styles.chartWell,
-                            { backgroundColor: colors.successContainer },
-                        ]}
+        <View style={styles.grid}>
+            {tiles.map(tile => {
+                const palette = toneColors[tile.tone];
+                return (
+                    <CouiCard
+                        key={tile.key}
+                        variant="tile"
+                        padding={14}
+                        onPress={tile.onPress}
+                        style={styles.tile}
                     >
-                        <Icon name="trophy" size="md" color="success" />
-                    </View>
-                    <View style={styles.chartText}>
+                        <View style={styles.topRow}>
+                            <View
+                                style={[
+                                    styles.iconWell,
+                                    { backgroundColor: palette.bg },
+                                ]}
+                            >
+                                <Icon
+                                    name={tile.icon}
+                                    size="sm"
+                                    color={palette.icon}
+                                />
+                            </View>
+                            {tile.countText !== undefined ? (
+                                <Text
+                                    style={[
+                                        styles.countText,
+                                        { color: colors.onSurfaceSecondary },
+                                    ]}
+                                >
+                                    {tile.countText}
+                                </Text>
+                            ) : null}
+                        </View>
                         <Text
+                            numberOfLines={1}
                             style={[
-                                styles.chartTitle,
+                                styles.tileTitle,
                                 { color: colors.onSurface },
                             ]}
                         >
-                            曲库歌单与热歌榜单
+                            {tile.title}
                         </Text>
-                        <Text
-                            style={[
-                                styles.chartSub,
-                                { color: colors.onSurfaceVariantSummary },
-                            ]}
-                        >
-                            Navidrome 每日定制、147 个歌单与在线排行榜
-                        </Text>
-                    </View>
-                    <Icon
-                        name="chevron-right"
-                        size="sm"
-                        color="textSecondary"
-                    />
-                </Pressable>
-                <View
-                    style={[
-                        styles.chartDivider,
-                        { backgroundColor: colors.dividerLine },
-                    ]}
-                />
-                <Pressable
-                    onPress={() => navigation.navigate('RecommendPlaylists')}
-                    style={styles.chartRow}
-                >
-                    <View
-                        style={[
-                            styles.chartWell,
-                            { backgroundColor: colors.tertiaryContainer },
-                        ]}
-                    >
-                        <Icon name="flame" size="md" color="primary" />
-                    </View>
-                    <View style={styles.chartText}>
-                        <Text
-                            style={[
-                                styles.chartTitle,
-                                { color: colors.onSurface },
-                            ]}
-                        >
-                            插件精选歌单分类
-                        </Text>
-                        <Text
-                            style={[
-                                styles.chartSub,
-                                { color: colors.onSurfaceVariantSummary },
-                            ]}
-                        >
-                            按流派语种浏览各音源插件推荐歌单
-                        </Text>
-                    </View>
-                    <Icon
-                        name="chevron-right"
-                        size="sm"
-                        color="textSecondary"
-                    />
-                </Pressable>
-            </CouiCard>
-        </ScrollView>
+                    </CouiCard>
+                );
+            })}
+        </View>
     );
 }
 
 const styles = StyleSheet.create({
-    chipStrip: {
+    grid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
         paddingHorizontal: layout.screenGutter,
-        gap: 8,
+        gap: 10,
     },
-    toolChip: {
-        height: 36,
-        borderRadius: 18,
+    tile: {
+        width: '48%',
+        flexGrow: 1,
+        height: 82,
+        justifyContent: 'space-between',
     },
-    toolChipInner: {
-        height: 36,
-        paddingHorizontal: 13,
+    topRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
+        justifyContent: 'space-between',
     },
-    toolChipText: {
-        fontSize: 13,
-        fontWeight: '500',
-    },
-    scrollPad: {
-        paddingHorizontal: layout.screenGutter,
-    },
-    chartRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        gap: 12,
-    },
-    chartWell: {
-        width: 36,
-        height: 36,
-        borderRadius: 12,
+    iconWell: {
+        width: 30,
+        height: 30,
+        borderRadius: 10,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    chartText: {
-        flex: 1,
-        gap: 2,
-    },
-    chartTitle: {
-        fontSize: 15,
+    countText: {
+        fontSize: 13,
         fontWeight: '600',
+        fontVariant: ['tabular-nums'],
     },
-    chartSub: {
-        fontSize: 12,
-    },
-    chartDivider: {
-        height: 0.5,
-        marginLeft: 64,
-        marginRight: 16,
+    tileTitle: {
+        fontSize: 14.5,
+        fontWeight: '600',
     },
 });

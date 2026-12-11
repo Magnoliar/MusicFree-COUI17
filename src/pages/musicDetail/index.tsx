@@ -231,6 +231,7 @@ function NowPlayingPager({
                             title={title}
                             artist={firstNonBlank(current?.artist)}
                             platform={current?.platform}
+                            onCoverPress={() => setMode('lyric')}
                         />
                     </View>
                     <View key="lyric" style={pageStyle}>
@@ -250,6 +251,7 @@ function NowPlayingPager({
                     <Progress key={current ? mediaKey(current) : 'none'} />
                     <PlayControls
                         scale={compact ? 'compact' : 'regular'}
+                        lyricActive={mode === 'lyric'}
                         onToggleLyric={() =>
                             setMode(mode === 'cover' ? 'lyric' : 'cover')
                         }

@@ -77,10 +77,10 @@ export function Section({
                 styles.cardGroup,
                 {
                     backgroundColor: colors.surface,
-                    borderWidth: isDark ? 0.5 : 0,
-                    borderColor: isDark ? colors.border : 'transparent',
+                    borderWidth: 0,
+                    borderColor: 'transparent',
                     boxShadow: isDark
-                        ? '0 4px 16px rgba(0, 0, 0, 0.28)'
+                        ? '0 4px 16px rgba(0, 0, 0, 0.24)'
                         : '0 2px 12px rgba(0, 0, 0, 0.03)',
                 },
             ]}

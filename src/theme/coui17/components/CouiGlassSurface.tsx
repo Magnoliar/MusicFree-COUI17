@@ -1,7 +1,8 @@
 /**
  * COUI 17 原生液态玻璃质感壳
  * 在支持 BlurTargetView 的页面级容器下启用 Android SDK 31+ 实时毛玻璃，
- * 并统一叠加折光外框高光与柔和 Fabric 投影，替代 Android 默认无模糊的平涂灰块。
+ * 并统一叠加折光外框高光与柔和投影
+ * 注意：blurTarget 必须指向严格兄弟容器的 BlurTargetView，严禁传祖先容器 ref，否则 RenderNode 自环会触发栈溢出闪退
  */
 import { BlurView } from 'expo-blur';
 import { type ReactNode, type RefObject } from 'react';
@@ -18,6 +19,7 @@ import { useCouiTheme } from '../CouiProvider';
 
 export interface CouiGlassSurfaceProps {
     children?: ReactNode;
+    /** 仅允许传入同级 BlurTargetView 的 ref，不可传入父级/祖先 ref */
     blurTarget?: RefObject<ViewInstance | null>;
     borderRadius: number;
     intensity?: number;
@@ -36,19 +38,19 @@ export function CouiGlassSurface({
 }: CouiGlassSurfaceProps) {
     const { isDark } = useCouiTheme();
     const hasNativeTarget = Boolean(blurTarget);
-    const resolvedIntensity = intensity ?? (isDark ? 48 : 66);
+    const resolvedIntensity = intensity ?? (isDark ? 52 : 68);
 
     const fillBg = hasNativeTarget
         ? isDark
-            ? 'rgba(28, 28, 32, 0.70)'
-            : 'rgba(255, 255, 255, 0.72)'
+            ? 'rgba(28, 28, 32, 0.74)'
+            : 'rgba(255, 255, 255, 0.76)'
         : isDark
-        ? 'rgba(30, 30, 34, 0.90)'
-        : 'rgba(255, 255, 255, 0.92)';
+        ? 'rgba(30, 30, 34, 0.92)'
+        : 'rgba(255, 255, 255, 0.94)';
 
     const borderColor = isDark
-        ? 'rgba(255, 255, 255, 0.16)'
-        : 'rgba(255, 255, 255, 0.96)';
+        ? 'rgba(255, 255, 255, 0.14)'
+        : 'rgba(255, 255, 255, 0.92)';
 
     const topHighlightColor = isDark
         ? 'rgba(255, 255, 255, 0.12)'

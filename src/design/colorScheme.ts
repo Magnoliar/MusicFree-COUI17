@@ -81,6 +81,19 @@ const themeRuntimeAtom = atom<ThemeRuntime>(EMPTY_RUNTIME);
 /** 编辑器草稿：非 undefined 时整体取代当前生效主题，退出编辑时清除 */
 const themePreviewAtom = atom<ThemePackRuntime | undefined>(undefined);
 
+/** 全局自定义强调色（#RRGGBB），仅在生效主题包未显式指定 primary 时注入 */
+const customAccentAtom = atom<string | undefined>(undefined);
+
+const HEX6_RE = /^#[0-9a-f]{6}$/i;
+
+function setCustomAccent(hex: string | undefined): void {
+    const trimmed = hex?.trim();
+    const next = trimmed && HEX6_RE.test(trimmed) ? trimmed : undefined;
+    if (atomStore.get(customAccentAtom) !== next) {
+        atomStore.set(customAccentAtom, next);
+    }
+}
+
 /**
  * 系统当前浅深模式：seed 自 Appearance
  * onMount 自挂 Appearance 监听（有组件读颜色时才激活），无需 bootstrap 手动接线
@@ -141,12 +154,17 @@ const hasBackgroundLayerAtom = atom<boolean>(
     get => get(backgroundLayerAtom) !== null,
 );
 
-/** 当前生效颜色：内建底表 + 用户覆盖 + 派生补全 + 背景在场时的半透明面 */
+/** 当前生效颜色：内建底表 + 用户覆盖（含自定义强调色）+ 派生补全 + 背景在场时的半透明面 */
 const colorsAtom = atom<Colors>(get => {
     const pack = get(activePackAtom);
+    const customAccent = get(customAccentAtom);
+    const effectiveColors =
+        customAccent && !pack.colors.primary
+            ? { ...pack.colors, primary: customAccent }
+            : pack.colors;
     return resolveThemeColors(
         pack.scheme,
-        pack.colors,
+        effectiveColors,
         pack.background?.surfaceOpacity ?? null,
     );
 });
@@ -318,6 +336,7 @@ export {
     colorsAtom,
     hasBackgroundLayerAtom,
     resolveSelectedPackId,
+    setCustomAccent,
     setThemePreview,
     setThemeRuntime,
     substrateColorAtom,

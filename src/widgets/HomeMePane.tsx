@@ -1,9 +1,9 @@
 /**
- * COUI 17 「我的」个人与库中枢页
- * 对标 COBO ProfileHubContent 与 BiliCO MeIconPalette 六色功能图标分组卡设计
+ * COUI 17 「我的」中心（严格对齐 COBO 纯净单行分组卡片规范）
+ * 去除全部说明性副标题与小字，收敛为顶部 NAS 同步卡 + 两张无描边分组设置卡
  */
 import { useNavigation } from '@react-navigation/native';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
 import { useNasHoarderQueue } from '@/core/nasHoarder';
@@ -29,31 +29,30 @@ import { showSleepTimerPanel } from '@/widgets/overlays/SleepTimerPanel';
 
 import type { IconName } from '@/components/ui/icons.generated';
 
-/** ColorOS 17 设置页同款功能色盘 */
 const ICON_WELL_TONE = {
     blue: {
         lightBg: 'rgba(0, 128, 255, 0.14)',
-        darkBg: 'rgba(26, 140, 255, 0.22)',
+        darkBg: 'rgba(26, 140, 255, 0.20)',
         color: 'primary' as const,
     },
     green: {
         lightBg: 'rgba(30, 168, 90, 0.14)',
-        darkBg: 'rgba(52, 199, 116, 0.22)',
+        darkBg: 'rgba(52, 199, 116, 0.20)',
         color: 'success' as const,
     },
     orange: {
         lightBg: 'rgba(217, 119, 6, 0.14)',
-        darkBg: 'rgba(255, 160, 51, 0.22)',
+        darkBg: 'rgba(255, 160, 51, 0.20)',
         color: 'warning' as const,
     },
     red: {
         lightBg: 'rgba(219, 56, 44, 0.14)',
-        darkBg: 'rgba(255, 108, 97, 0.22)',
+        darkBg: 'rgba(255, 108, 97, 0.20)',
         color: 'danger' as const,
     },
     neutral: {
         lightBg: 'rgba(0, 0, 0, 0.06)',
-        darkBg: 'rgba(255, 255, 255, 0.12)',
+        darkBg: 'rgba(255, 255, 255, 0.10)',
         color: 'text' as const,
     },
 } as const;
@@ -79,7 +78,7 @@ function MeIconWell({
     );
 }
 
-/** ColorOS 17 「我的」中心 */
+/** COBO 风格纯净「我的」中心 */
 export function HomeMePane({
     topContentPad,
     bottomPad,
@@ -116,39 +115,27 @@ export function HomeMePane({
                 { paddingTop: topContentPad, paddingBottom: bottomPad },
             ]}
         >
-            {/* 顶部 NAS 囤囤鼠同步概览大卡片（内置播放优先级快切） */}
-            <CouiCard
-                padding={16}
-                onPress={() => navigation.navigate('Settings')}
-            >
+            <CouiCard padding={16}>
                 <View style={styles.nasTopRow}>
-                    <View>
-                        <Text
-                            style={[
-                                styles.nasTitle,
-                                { color: colors.onSurface },
-                            ]}
-                        >
-                            NAS 囤囤鼠同步中心
-                        </Text>
-                        <Text
-                            style={[
-                                styles.nasSub,
-                                { color: colors.onSurfaceVariantSummary },
-                            ]}
-                        >
-                            轻量参数回传，由 NAS 宽带直拉无损入库
-                        </Text>
-                    </View>
-                    <CouiBadge
-                        label={endpointText}
-                        tone={
-                            queue.activeEndpoint !== 'offline'
-                                ? 'success'
-                                : 'neutral'
-                        }
-                        dot
-                    />
+                    <Text
+                        style={[styles.nasTitle, { color: colors.onSurface }]}
+                    >
+                        NAS 同步
+                    </Text>
+                    <Pressable
+                        onPress={() => navigation.navigate('Settings')}
+                        hitSlop={8}
+                    >
+                        <CouiBadge
+                            label={endpointText}
+                            tone={
+                                queue.activeEndpoint !== 'offline'
+                                    ? 'success'
+                                    : 'neutral'
+                            }
+                            dot
+                        />
+                    </Pressable>
                 </View>
 
                 <View style={styles.strategyRow}>
@@ -164,7 +151,12 @@ export function HomeMePane({
                     />
                 </View>
 
-                <View style={styles.statGrid}>
+                <View
+                    style={[
+                        styles.statGrid,
+                        { borderTopColor: colors.dividerLine },
+                    ]}
+                >
                     <View style={styles.statCell}>
                         <Text
                             style={[styles.statVal, { color: colors.primary }]}
@@ -174,7 +166,7 @@ export function HomeMePane({
                         <Text
                             style={[
                                 styles.statLbl,
-                                { color: colors.onSurfaceVariantSummary },
+                                { color: colors.onSurfaceSecondary },
                             ]}
                         >
                             同步中
@@ -189,10 +181,10 @@ export function HomeMePane({
                         <Text
                             style={[
                                 styles.statLbl,
-                                { color: colors.onSurfaceVariantSummary },
+                                { color: colors.onSurfaceSecondary },
                             ]}
                         >
-                            本次落盘
+                            已落盘
                         </Text>
                     </View>
                     <View style={styles.statCell}>
@@ -207,83 +199,30 @@ export function HomeMePane({
                         <Text
                             style={[
                                 styles.statLbl,
-                                { color: colors.onSurfaceVariantSummary },
+                                { color: colors.onSurfaceSecondary },
                             ]}
                         >
-                            歌单数
+                            歌单
                         </Text>
                     </View>
                 </View>
             </CouiCard>
 
-            {/* 分组 1：曲库与常用工具 */}
-            <Text
-                style={[
-                    styles.groupTitle,
-                    { color: colors.onSurfaceSecondary },
-                ]}
-            >
-                曲库与常用工具
-            </Text>
             <CouiCard>
-                {Platform.OS === 'android' ? (
-                    <CouiListRow
-                        leading={<MeIconWell icon="folder-open" tone="blue" />}
-                        title="本地音乐"
-                        showChevron
-                        onPress={() => navigation.navigate('LocalMusic')}
-                    />
-                ) : null}
                 <CouiListRow
                     leading={<MeIconWell icon="download" tone="green" />}
                     title="下载管理"
+                    dividerIndent={58}
                     showChevron
                     onPress={() => navigation.navigate('DownloadManager')}
                 />
                 <CouiListRow
-                    leading={<MeIconWell icon="history" tone="orange" />}
-                    title="最近播放"
-                    showChevron
-                    onPress={() => navigation.navigate('History')}
-                />
-                <CouiListRow
-                    leading={<MeIconWell icon="clock" tone="red" />}
-                    title="定时关闭"
-                    value={sleepSummary}
-                    showChevron
-                    showDivider={false}
-                    onPress={() => showSleepTimerPanel()}
-                />
-            </CouiCard>
-
-            {/* 分组 2：音源插件与个性化 */}
-            <Text
-                style={[
-                    styles.groupTitle,
-                    { color: colors.onSurfaceSecondary },
-                ]}
-            >
-                插件与界面偏好
-            </Text>
-            <CouiCard>
-                <CouiListRow
                     leading={<MeIconWell icon="puzzle" tone="blue" />}
-                    title="音源插件管理"
-                    value={`已装 ${plugins.length} 个`}
+                    title="音源插件"
+                    value={String(plugins.length)}
+                    dividerIndent={58}
                     showChevron
                     onPress={() => navigation.navigate('PluginManager')}
-                />
-                <CouiListRow
-                    leading={<MeIconWell icon="palette" tone="orange" />}
-                    title="主题与外观"
-                    showChevron
-                    onPress={() => navigation.navigate('Appearance')}
-                />
-                <CouiListRow
-                    leading={<MeIconWell icon="languages" tone="green" />}
-                    title="界面语言"
-                    showChevron
-                    onPress={() => showLanguagePicker()}
                 />
                 <CouiListRow
                     leading={<MeIconWell icon="database" tone="neutral" />}
@@ -294,26 +233,39 @@ export function HomeMePane({
                 />
             </CouiCard>
 
-            {/* 分组 3：系统设置 */}
-            <Text
-                style={[
-                    styles.groupTitle,
-                    { color: colors.onSurfaceSecondary },
-                ]}
-            >
-                应用与系统
-            </Text>
             <CouiCard>
+                <CouiListRow
+                    leading={<MeIconWell icon="palette" tone="orange" />}
+                    title="主题与外观"
+                    dividerIndent={58}
+                    showChevron
+                    onPress={() => navigation.navigate('Appearance')}
+                />
+                <CouiListRow
+                    leading={<MeIconWell icon="languages" tone="green" />}
+                    title="界面语言"
+                    dividerIndent={58}
+                    showChevron
+                    onPress={() => showLanguagePicker()}
+                />
+                <CouiListRow
+                    leading={<MeIconWell icon="clock" tone="red" />}
+                    title="定时关闭"
+                    value={sleepSummary}
+                    dividerIndent={58}
+                    showChevron
+                    onPress={() => showSleepTimerPanel()}
+                />
                 <CouiListRow
                     leading={<MeIconWell icon="settings" tone="blue" />}
                     title="全部设置"
-                    subtitle="播放优先级、NAS 地址、无损落盘与缓存管理"
+                    dividerIndent={58}
                     showChevron
                     onPress={() => navigation.navigate('Settings')}
                 />
                 <CouiListRow
                     leading={<MeIconWell icon="info" tone="neutral" />}
-                    title="关于与日志"
+                    title="关于"
                     showChevron
                     showDivider={false}
                     onPress={() => navigation.navigate('About')}
@@ -326,7 +278,7 @@ export function HomeMePane({
 const styles = StyleSheet.create({
     scrollContent: {
         paddingHorizontal: layout.screenGutter,
-        gap: 10,
+        gap: 12,
     },
     nasTopRow: {
         flexDirection: 'row',
@@ -338,10 +290,6 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: '700',
     },
-    nasSub: {
-        fontSize: 12,
-        marginTop: 2,
-    },
     strategyRow: {
         marginTop: 12,
     },
@@ -350,7 +298,6 @@ const styles = StyleSheet.create({
         marginTop: 14,
         paddingTop: 12,
         borderTopWidth: 0.5,
-        borderTopColor: 'rgba(128, 128, 128, 0.14)',
     },
     statCell: {
         flex: 1,
@@ -362,14 +309,8 @@ const styles = StyleSheet.create({
         fontVariant: ['tabular-nums'],
     },
     statLbl: {
-        fontSize: 11,
+        fontSize: 11.5,
         marginTop: 2,
-    },
-    groupTitle: {
-        fontSize: 12.5,
-        fontWeight: '500',
-        paddingHorizontal: 12,
-        marginTop: 6,
     },
     iconWell: {
         width: 30,

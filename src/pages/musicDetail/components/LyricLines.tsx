@@ -52,6 +52,8 @@ interface LyricLinesProps {
     onLineLayout: (index: number, y: number, height: number) => void;
     /** 块的布局：y 是块在滚动内容里的位置 */
     onChunkLayout: (chunk: number, y: number) => void;
+    /** 音流式点句直达跳转 */
+    onPressLine?: (index: number) => void;
 }
 
 /** 字段含义同 LyricLinesProps，只是按块裁剪过：不属于本块的不传，没变的块 memo 才能命中 */
@@ -78,6 +80,7 @@ const LyricChunk = memo(function LyricChunkBase({
     sizes,
     onLineLayout,
     onChunkLayout,
+    onPressLine,
 }: LyricChunkProps) {
     const animatedLines = useMemo(() => parseAnimatedKey(animated), [animated]);
     /*
@@ -120,6 +123,7 @@ const LyricChunk = memo(function LyricChunkBase({
                         : sizes.romanization,
                     attached: background && i > 0,
                     onLayout: onLineLayout,
+                    onPress: onPressLine,
                 };
                 const clocked = clockedWindow?.lines[i - clockedWindow.from];
                 if (clocked) {

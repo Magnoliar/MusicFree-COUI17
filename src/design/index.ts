@@ -12,6 +12,7 @@ export {
     colorsAtom,
     hasBackgroundLayerAtom,
     resolveSelectedPackId,
+    setCustomAccent,
     setThemePreview,
     setThemeRuntime,
     substrateColorAtom,

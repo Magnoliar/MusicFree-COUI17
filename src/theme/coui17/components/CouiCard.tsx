@@ -1,7 +1,7 @@
 /**
  * COUI 17 超椭圆分组容器与独立卡片
  * 分组卡片默认 24dp 超椭圆圆角，独立宫格卡片 17dp 超椭圆圆角
- * 亮色无描边纯白，暗色统一 0.5dp 细腻玻璃高光边，保证同组卡片描边完全一致
+ * 亮暗双模式均采用纯粹无描边明度分层（#F2F3F5 承托 #FFFFFF，#0C0C0E 承托 #1C1C1E）
  */
 import { type ReactNode } from 'react';
 import {
@@ -45,7 +45,7 @@ export function CouiCard({
     accessibilityLabel,
     style,
 }: CouiCardProps) {
-    const { colors, dimens, isDark } = useCouiTheme();
+    const { colors, dimens } = useCouiTheme();
     const scale = useSharedValue(1);
 
     const animatedStyle = useAnimatedStyle(() => ({
@@ -65,8 +65,8 @@ export function CouiCard({
     const containerStyle: ViewStyle = {
         borderRadius: radius,
         backgroundColor,
-        borderWidth: isDark ? dimens.dividerHairline : 0,
-        borderColor: isDark ? colors.cardHairline : 'transparent',
+        borderWidth: 0,
+        borderColor: 'transparent',
         ...(padding !== undefined ? { padding } : null),
     };
 

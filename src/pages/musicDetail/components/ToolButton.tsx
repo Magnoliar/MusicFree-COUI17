@@ -30,6 +30,8 @@ interface ToolButtonProps {
     disabled?: boolean;
     /** 开关型工具的当前开启态：给了才按 togglebutton + checked 语义读屏（如桌面歌词） */
     selected?: boolean;
+    /** 隐藏图标下方文字，保留完整无障碍读屏标签 */
+    hideLabel?: boolean;
     accessibilityLabel: string;
 }
 
@@ -42,6 +44,7 @@ export function ToolButton({
     accentColor = 'coverAccent',
     disabled = false,
     selected,
+    hideLabel = false,
     accessibilityLabel,
 }: ToolButtonProps) {
     const { animatedStyle, onPressIn, onPressOut } = usePressAnimation(
@@ -75,13 +78,15 @@ export function ToolButton({
                     size="md"
                     color={showAccent ? accentColor : 'coverText'}
                 />
-                <Text
-                    size="xs"
-                    color={showAccent ? accentColor : 'coverTextSecondary'}
-                    numberOfLines={1}
-                >
-                    {label}
-                </Text>
+                {hideLabel ? null : (
+                    <Text
+                        size="xs"
+                        color={showAccent ? accentColor : 'coverTextSecondary'}
+                        numberOfLines={1}
+                    >
+                        {label}
+                    </Text>
+                )}
             </Animated.View>
         </Pressable>
     );

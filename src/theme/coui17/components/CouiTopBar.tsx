@@ -1,7 +1,8 @@
 /**
  * COUI 17 顶栏组件
- * 支持大标题呼吸态与二级紧凑折叠态，严格对齐 TopAppBarDefaults 32dp 与 18dp 字体规范
+ * 支持标准实底态与 COBO 悬浮渐变通透态（floating=true 时配合兄弟 BlurTargetView 渲染毛玻璃圆钮）
  */
+import { LinearGradient } from 'expo-linear-gradient';
 import { type ReactNode, type RefObject } from 'react';
 import {
     StyleSheet,
@@ -12,6 +13,8 @@ import {
     type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { colord } from '@/utils/color';
 
 import { useCouiTheme } from '../CouiProvider';
 
@@ -29,6 +32,8 @@ export interface CouiTopBarAction {
 export interface CouiTopBarProps {
     title: string;
     variant?: 'large' | 'compact';
+    /** 开启悬浮渐隐态，适合置于 BlurTargetView 兄弟层上方让滚动内容从下方穿过 */
+    floating?: boolean;
     leadingIcon?: IconName;
     leadingLabel?: string;
     onLeadingPress?: () => void;
@@ -40,10 +45,11 @@ export interface CouiTopBarProps {
     style?: StyleProp<ViewStyle>;
 }
 
-/** ColorOS 17 / COBO 呼吸感大标题顶栏与二级紧凑顶栏 */
+/** ColorOS 17 / COBO 呼吸感大标题顶栏与悬浮通透顶栏 */
 export function CouiTopBar({
     title,
     variant = 'large',
+    floating = false,
     leadingIcon,
     leadingLabel,
     onLeadingPress,
@@ -66,7 +72,9 @@ export function CouiTopBar({
                     styles.compactRoot,
                     {
                         paddingTop: topPadding,
-                        backgroundColor: colors.surface,
+                        backgroundColor: floating
+                            ? 'transparent'
+                            : colors.surface,
                     },
                     style,
                 ]}
@@ -119,20 +127,33 @@ export function CouiTopBar({
         );
     }
 
+    const fadeStart = colord(colors.surface).alpha(0.92).toRgbString();
+    const fadeMid = colord(colors.surface).alpha(0.66).toRgbString();
+    const fadeEnd = colord(colors.surface).alpha(0).toRgbString();
+
     return (
         <View
+            pointerEvents={floating ? 'box-none' : 'auto'}
             style={[
                 styles.largeRoot,
                 {
-                    paddingTop: topPadding + 8,
+                    paddingTop: topPadding + 6,
                     paddingHorizontal: dimens.pageHorizontalPadding,
-                    backgroundColor: colors.surface,
+                    backgroundColor: floating ? 'transparent' : colors.surface,
                 },
                 style,
             ]}
         >
-            <View style={styles.largeRow}>
-                <View style={styles.largeLeft}>
+            {floating ? (
+                <LinearGradient
+                    pointerEvents="none"
+                    colors={[fadeStart, fadeMid, fadeEnd]}
+                    locations={[0, 0.58, 1]}
+                    style={styles.floatingFadeBg}
+                />
+            ) : null}
+            <View pointerEvents="box-none" style={styles.largeRow}>
+                <View pointerEvents="box-none" style={styles.largeLeft}>
                     {leadingIcon && onLeadingPress ? (
                         <CouiCircleButton
                             icon={leadingIcon}
@@ -153,7 +174,7 @@ export function CouiTopBar({
                         {title}
                     </Text>
                 </View>
-                <View style={styles.actionsRow}>
+                <View pointerEvents="box-none" style={styles.actionsRow}>
                     {trailing}
                     {actions?.map(action => (
                         <CouiCircleButton
@@ -176,16 +197,21 @@ export function CouiTopBar({
 
 const styles = StyleSheet.create({
     largeRoot: {
-        paddingBottom: 10,
+        paddingBottom: 12,
+        position: 'relative',
+    },
+    floatingFadeBg: {
+        ...StyleSheet.absoluteFill,
     },
     largeRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 12,
-        minHeight: 44,
+        minHeight: 42,
     },
     largeTitle: {
+        fontWeight: '700',
         letterSpacing: -0.3,
     },
     bottomSlot: {

@@ -1,6 +1,6 @@
 /**
- * 单曲列表行（COUI 17 视觉移植版）
- * 统一服务搜索页、歌单页与专辑页，集成 useTrackNasStatus 轻盈展示「已入库 / 同步中」微标
+ * 单曲列表行（纯净双行 COUI 17 版）
+ * 用极轻的绿色库图标与主题色新歌点区分曲库已有与纯新歌，彻底去掉堆叠标签块
  */
 import { StyleSheet, View } from 'react-native';
 
@@ -12,9 +12,8 @@ import { Text } from '@/components/ui/Text';
 import { useHasLocalFile } from '@/core/mediaMeta';
 import { useTrackNasStatus } from '@/core/nasHoarder';
 import { player, useIsCurrentMusic } from '@/core/player';
-import { space } from '@/design';
+import { space, useColors } from '@/design';
 import { useT } from '@/i18n';
-import { CouiBadge } from '@/theme/coui17';
 import { isLocalPlatform } from '@/utils/media';
 import { firstNonBlank } from '@/utils/text';
 
@@ -22,17 +21,15 @@ import type { MusicItem } from '@/types';
 
 interface MusicRowProps {
     item: MusicItem;
-    /** 从 1 开始的行号，有固定顺序的上下文传入（历史 / 歌单）；搜索不传即无前导槽 */
     position?: number;
-    /** 点按行为；缺省播放该曲，搜索页注入 clickMusicInSearch 感知的处理器 */
     onPress?: (item: MusicItem) => void;
-    /** 尾部更多菜单处理器 */
     onMore?: (item: MusicItem) => void;
 }
 
-/** ColorOS 17 风格单曲列表行 */
+/** ColorOS 17 纯净双行曲目行 */
 export function MusicRow({ item, position, onPress, onMore }: MusicRowProps) {
     const t = useT();
+    const colors = useColors();
     const isCurrent = useIsCurrentMusic(item);
     const hasLocalFile = useHasLocalFile({
         platform: item.platform,
@@ -44,21 +41,16 @@ export function MusicRow({ item, position, onPress, onMore }: MusicRowProps) {
     });
 
     const isNavidrome = item.platform.toLowerCase().includes('navidrome');
-    const showDownloadedMark = !isLocalPlatform(item.platform) && hasLocalFile;
-    const showInNasBadge = isNavidrome || nasStatus === 'in_nas';
+    const isLocal = isLocalPlatform(item.platform);
+    const inLibrary =
+        isNavidrome || isLocal || hasLocalFile || nasStatus === 'in_nas';
 
     const title = firstNonBlank(item.title) ?? t('media.unknownTitle');
     const artist = firstNonBlank(item.artist) ?? t('media.unknownArtist');
     const album = firstNonBlank(item.album);
-    const subtitle = [artist, album].filter(Boolean).join(' / ');
+    const subtitle = [artist, album].filter(Boolean).join(' | ');
 
-    const a11yLabel = [
-        title,
-        subtitle,
-        item.platform,
-        showInNasBadge ? '已入库 NAS' : '',
-        showDownloadedMark ? t('musicRow.a11y.downloaded') : '',
-    ]
+    const a11yLabel = [title, subtitle, inLibrary ? '曲库已有' : '新发现']
         .filter(Boolean)
         .join('，');
 
@@ -97,19 +89,18 @@ export function MusicRow({ item, position, onPress, onMore }: MusicRowProps) {
                 </Box>
             }
             subtitle={
-                <Box row align="center" gap="xs" style={styles.subRow}>
-                    <CouiBadge
-                        label={isNavidrome ? 'NAS' : item.platform}
-                        tone={isNavidrome ? 'primary' : 'neutral'}
-                    />
-                    {showInNasBadge ? (
-                        <CouiBadge label="已入库" tone="success" />
-                    ) : nasStatus === 'syncing' ? (
-                        <CouiBadge label="同步中" tone="primary" />
-                    ) : nasStatus === 'failed' ? (
-                        <CouiBadge label="待重试" tone="warning" />
-                    ) : null}
-                    {subtitle ? (
+                subtitle ? (
+                    <View style={styles.subRow}>
+                        {inLibrary ? (
+                            <Icon name="database" size={11} color="success" />
+                        ) : (
+                            <View
+                                style={[
+                                    styles.newDot,
+                                    { backgroundColor: colors.primary },
+                                ]}
+                            />
+                        )}
                         <Text
                             size="xs"
                             color="textSecondary"
@@ -118,22 +109,38 @@ export function MusicRow({ item, position, onPress, onMore }: MusicRowProps) {
                         >
                             {subtitle}
                         </Text>
-                    ) : null}
-                    {showDownloadedMark ? (
-                        <Icon name="circle-check" size="xs" color="success" />
-                    ) : null}
-                </Box>
+                    </View>
+                ) : undefined
             }
             trailing={
+                nasStatus === 'syncing' ||
+                nasStatus === 'failed' ||
                 onMore != null ? (
-                    <IconButton
-                        icon="ellipsis-vertical"
-                        edgeAlign="end"
-                        accessibilityLabel={t('musicRow.a11y.more', {
-                            title,
-                        })}
-                        onPress={() => onMore(item)}
-                    />
+                    <View style={styles.trailingRow}>
+                        {nasStatus === 'syncing' ? (
+                            <Icon
+                                name="refresh-cw"
+                                size={13}
+                                color="textSecondary"
+                            />
+                        ) : nasStatus === 'failed' ? (
+                            <Icon
+                                name="triangle-alert"
+                                size={13}
+                                color="warning"
+                            />
+                        ) : null}
+                        {onMore != null ? (
+                            <IconButton
+                                icon="ellipsis-vertical"
+                                edgeAlign="end"
+                                accessibilityLabel={t('musicRow.a11y.more', {
+                                    title,
+                                })}
+                                onPress={() => onMore(item)}
+                            />
+                        ) : null}
+                    </View>
                 ) : undefined
             }
             accessibilityLabel={a11yLabel}
@@ -150,10 +157,24 @@ export function MusicRow({ item, position, onPress, onMore }: MusicRowProps) {
 
 const styles = StyleSheet.create({
     subRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
         marginTop: 2,
+    },
+    newDot: {
+        width: 5.5,
+        height: 5.5,
+        borderRadius: 2.75,
+        flexShrink: 0,
     },
     subtitleText: {
         flexShrink: 1,
+    },
+    trailingRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
     },
     positionSlot: {
         width: space.xl,

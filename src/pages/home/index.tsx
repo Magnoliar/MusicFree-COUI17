@@ -1,7 +1,7 @@
 /**
- * 首页主壳（旗舰 COUI 17 版）
- * 三标签重排为「此刻 | 曲库 | 我的」，支持用户自定义默认启动页；
- * 底部采用 2A 滚动折叠双态液态玻璃 Dock（彻底消除播条与封面球双重复）
+ * 首页主壳（COBO / 音流级旗舰版）
+ * 三标签为「此刻 | 曲库 | 我的」，CouiTopBar 严格处于 BlurTargetView 兄弟浮层避免 RenderNode 自环栈溢出；
+ * 底部采用两段式液态玻璃 Dock（主胶囊 + 右侧搜索/播放球双态圆钮）
  */
 import { useNavigation } from '@react-navigation/native';
 import { BlurTargetView } from 'expo-blur';
@@ -50,6 +50,7 @@ export default function HomeScreen() {
         () => config.get('interface.defaultHomeTab') ?? 'discover',
     );
     const [dockCollapsed, setDockCollapsed] = useState(false);
+    const [customizeOpen, setCustomizeOpen] = useState(false);
 
     const current = useCurrentMusic();
     const playbackState = usePlaybackState();
@@ -82,7 +83,7 @@ export default function HomeScreen() {
 
     const openQuickPlusMenu = useCallback(() => {
         showActionSheetPanel({
-            title: '快捷创建与导入',
+            title: '新建与导入',
             items: [
                 {
                     icon: 'folder-plus',
@@ -167,9 +168,10 @@ export default function HomeScreen() {
         [handleSelectTab],
     );
 
+    const topBarContentPad = insets.top + 60;
     const navBottom = Math.max(insets.bottom, 10) + 6;
     const miniPlayerLift = navBottom + dimens.floatingNavHeight + 8;
-    const contentBottomPad = miniPlayerLift + (current ? 60 : 12);
+    const contentBottomPad = miniPlayerLift + (current ? 62 : 14);
 
     const topBarTitle =
         activeTab === 'discover'
@@ -180,28 +182,37 @@ export default function HomeScreen() {
 
     const topBarActions = useMemo(
         () =>
-            activeTab === 'me'
+            activeTab === 'discover'
                 ? [
+                      {
+                          key: 'customize',
+                          icon: 'sliders-vertical' as const,
+                          accessibilityLabel: '定制推荐偏好',
+                          onPress: () => setCustomizeOpen(true),
+                      },
+                  ]
+                : activeTab === 'library'
+                ? [
+                      {
+                          key: 'add',
+                          icon: 'plus' as const,
+                          accessibilityLabel: '新建与导入',
+                          onPress: openQuickPlusMenu,
+                      },
+                  ]
+                : [
                       {
                           key: 'settings',
                           icon: 'settings' as const,
                           accessibilityLabel: t('settings.title'),
                           onPress: () => navigation.navigate('Settings'),
                       },
-                  ]
-                : [
-                      {
-                          key: 'search',
-                          icon: 'search' as const,
-                          accessibilityLabel: t('common.search'),
-                          onPress: () => navigation.navigate('SearchPage'),
-                      },
                   ],
-        [activeTab, navigation, t],
+        [activeTab, navigation, openQuickPlusMenu, t],
     );
 
-    // 2A 滚动折叠双态：上方超薄播条折叠时化身左下角封面球；展开或空闲时为单手底搜按钮
-    const leftAccessory =
+    // 两段式 Dock 右侧圆钮：下滑收起迷你播条时化身为专辑播放球，常态为搜索圆钮
+    const endAccessory =
         dockCollapsed && current ? (
             <CouiCircleButton
                 size={dimens.floatingNavHeight}
@@ -228,19 +239,9 @@ export default function HomeScreen() {
             />
         );
 
-    const rightAccessory = (
-        <CouiCircleButton
-            icon="plus"
-            size={dimens.floatingNavHeight}
-            iconSize="md"
-            blurTarget={contentBlurTarget}
-            accessibilityLabel="快捷创建与导入"
-            onPress={openQuickPlusMenu}
-        />
-    );
-
     return (
         <Screen edges={[]}>
+            {/* 被模糊内容画布：必须与悬浮顶栏、悬浮底栏维持严格兄弟关系，不可包裹任意 BlurView */}
             <BlurTargetView
                 ref={contentBlurTarget}
                 style={[
@@ -248,34 +249,41 @@ export default function HomeScreen() {
                     { backgroundColor: colors.surface },
                 ]}
             >
-                <CouiTopBar
-                    title={topBarTitle}
-                    variant="large"
-                    blurTarget={contentBlurTarget}
-                    actions={topBarActions}
-                />
-
                 {activeTab === 'discover' ? (
                     <HomeDiscoverPane
-                        topContentPad={2}
+                        topContentPad={topBarContentPad}
                         bottomPad={contentBottomPad}
                         onScrollCollapse={setDockCollapsed}
+                        customizeOpen={customizeOpen}
+                        onCloseCustomize={() => setCustomizeOpen(false)}
                     />
                 ) : activeTab === 'library' ? (
                     <HomeLibraryPane
-                        topContentPad={2}
+                        topContentPad={topBarContentPad}
                         bottomPad={contentBottomPad}
                         onScrollCollapse={setDockCollapsed}
                     />
                 ) : (
                     <HomeMePane
-                        topContentPad={2}
+                        topContentPad={topBarContentPad}
                         bottomPad={contentBottomPad}
                         onScrollCollapse={setDockCollapsed}
                     />
                 )}
             </BlurTargetView>
 
+            {/* 悬浮渐隐毛玻璃顶栏：独立于 BlurTargetView 之外的兄弟层 */}
+            <View pointerEvents="box-none" style={styles.floatingTopBar}>
+                <CouiTopBar
+                    title={topBarTitle}
+                    variant="large"
+                    floating
+                    blurTarget={contentBlurTarget}
+                    actions={topBarActions}
+                />
+            </View>
+
+            {/* 悬浮两段式 Dock + 可收折迷你播条：独立于 BlurTargetView 之外的兄弟层 */}
             <View pointerEvents="box-none" style={styles.floatingDock}>
                 <MusicBar
                     compact
@@ -291,8 +299,7 @@ export default function HomeScreen() {
                         items={navItems}
                         activeKey={activeTab}
                         blurTarget={contentBlurTarget}
-                        startAccessory={leftAccessory}
-                        endAccessory={rightAccessory}
+                        endAccessory={endAccessory}
                     />
                 </View>
             </View>
@@ -304,15 +311,23 @@ const styles = StyleSheet.create({
     blurTargetRoot: {
         flex: 1,
     },
+    floatingTopBar: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 10,
+    },
     floatingDock: {
         position: 'absolute',
         left: 0,
         right: 0,
         bottom: 0,
+        zIndex: 10,
     },
     floatingNavWrap: {
         position: 'absolute',
-        left: 14,
-        right: 14,
+        left: 16,
+        right: 16,
     },
 });

@@ -28,7 +28,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { IconButton } from '@/components/ui/IconButton';
 import { MediaCover } from '@/components/ui/MediaCover';
-import { usePlaybackRouteInfo } from '@/core/playbackRouter';
 import {
     PlaybackState,
     player,
@@ -103,7 +102,6 @@ export function MusicBar({
     const insets = useSafeAreaInsets();
     const navigation = useNavigation();
     const current = useCurrentMusic();
-    const routeInfo = usePlaybackRouteInfo();
     const rowLayout = musicBarRowLayoutFor(useLayoutClass());
     const state = usePlaybackState();
     const canSkip = useCanSkipInQueue();
@@ -210,21 +208,6 @@ export function MusicBar({
     const title = firstNonBlank(current.title) ?? t('media.unknownTitle');
     const artist = firstNonBlank(current.artist);
 
-    const isNasRoute =
-        routeInfo?.route === 'nas_direct' ||
-        routeInfo?.route === 'nas_fallback';
-    const routeTag = routeInfo
-        ? routeInfo.route === 'nas_direct'
-            ? 'NAS 原盘'
-            : routeInfo.route === 'nas_fallback'
-            ? 'NAS 兜底'
-            : routeInfo.quality === 'super'
-            ? '线上无损'
-            : '线上直连'
-        : undefined;
-    const dotColor = isNasRoute ? colors.success : colors.primary;
-    const metaLine = [artist, routeTag].filter(Boolean).join(' | ');
-
     const playIcon = state === PlaybackState.Playing ? 'pause' : 'play';
     const mainLabel = isBuffering
         ? t('musicBar.a11y.buffering', { title })
@@ -237,9 +220,9 @@ export function MusicBar({
     const bottomSpace =
         floatingOffset > 0 ? floatingOffset : Math.max(insets.bottom, 10) + 6;
 
-    const miniHeight = compact ? 48 : 54;
-    const miniRadius = compact ? 24 : 27;
-    const coverSize = compact ? 34 : COVER;
+    const miniHeight = compact ? 50 : 54;
+    const miniRadius = compact ? 25 : 27;
+    const coverSize = compact ? 36 : COVER;
 
     return (
         <Animated.View
@@ -314,28 +297,18 @@ export function MusicBar({
                                 >
                                     {title}
                                 </RNText>
-                                {metaLine ? (
-                                    <View style={styles.metaRow}>
-                                        <View
-                                            style={[
-                                                styles.routeDot,
-                                                {
-                                                    backgroundColor: dotColor,
-                                                },
-                                            ]}
-                                        />
-                                        <RNText
-                                            numberOfLines={1}
-                                            style={[
-                                                styles.metaText,
-                                                {
-                                                    color: colors.onSurfaceSecondary,
-                                                },
-                                            ]}
-                                        >
-                                            {metaLine}
-                                        </RNText>
-                                    </View>
+                                {artist ? (
+                                    <RNText
+                                        numberOfLines={1}
+                                        style={[
+                                            styles.metaText,
+                                            {
+                                                color: colors.onSurfaceSecondary,
+                                            },
+                                        ]}
+                                    >
+                                        {artist}
+                                    </RNText>
                                 ) : null}
                             </View>
                         </Animated.View>
@@ -427,22 +400,10 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         lineHeight: 18,
     },
-    metaRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        marginTop: 2,
-    },
-    routeDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        flexShrink: 0,
-    },
     metaText: {
         fontSize: 11,
         lineHeight: 14,
-        flexShrink: 1,
+        marginTop: 1,
     },
     track: {
         position: 'absolute',

@@ -4,7 +4,7 @@
  * 下方收拢四槽高频微工具（歌词 / 相似电台 / 循环模式 / 播放队列），彻底消除旧版 6 键拥挤
  */
 import { memo, useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { usePressAnimation } from '@/components/hooks/usePressAnimation';
@@ -23,7 +23,7 @@ import {
     usePlaybackState,
     useRepeatMode,
 } from '@/core/player';
-import { pressScale, useColors } from '@/design';
+import { pressScale } from '@/design';
 import { useT } from '@/i18n';
 import { showPlayQueuePanel } from '@/widgets/overlays/PlayQueuePanel';
 
@@ -87,7 +87,6 @@ function PlayButton({
     scale: PlayControlsScale;
     onPress: () => void;
 }) {
-    const colors = useColors();
     const { animatedStyle, onPressIn, onPressOut } = usePressAnimation(
         pressScale.subtle,
     );
@@ -104,23 +103,17 @@ function PlayButton({
                 style={[
                     styles.play,
                     PLAY_SHAPE[scale],
-                    {
-                        backgroundColor: colors.coverAccentStrong,
-                        shadowColor: colors.coverAccentStrong,
-                    },
+                    styles.playWhiteSurface,
                     animatedStyle,
                 ]}
             >
                 {busy ? (
-                    <Spinner
-                        size={PLAY_SPINNER_SIZE[scale]}
-                        color="onCoverAccentStrong"
-                    />
+                    <Spinner size={PLAY_SPINNER_SIZE[scale]} color="#111111" />
                 ) : (
                     <Icon
                         name={inPlayback ? 'pause' : 'play'}
                         size={PLAY_ICON_SIZE[scale]}
-                        color="onCoverAccentStrong"
+                        color="#111111"
                     />
                 )}
             </Animated.View>
@@ -128,12 +121,14 @@ function PlayButton({
     );
 }
 
-/** 沉浸播放页三键大主控 + 极简四槽微工具 */
+/** 沉浸播放页三键大主控 + 纯净无文字四槽微工具 */
 export const PlayControls = memo(function PlayControlsBase({
     scale = 'regular',
+    lyricActive = false,
     onToggleLyric,
 }: {
     scale?: PlayControlsScale;
+    lyricActive?: boolean;
     onToggleLyric?: () => void;
 }) {
     const t = useT();
@@ -225,10 +220,13 @@ export const PlayControls = memo(function PlayControlsBase({
                     >
                         <Icon
                             name="captions"
-                            size="sm"
-                            color="coverTextSecondary"
+                            size="md"
+                            color={
+                                lyricActive
+                                    ? 'coverAccent'
+                                    : 'coverTextSecondary'
+                            }
                         />
-                        <Text style={styles.microLabel}>歌词</Text>
                     </Pressable>
                     <Pressable
                         onPress={handleSimilarRadio}
@@ -238,10 +236,13 @@ export const PlayControls = memo(function PlayControlsBase({
                     >
                         <Icon
                             name={loadingSimilar ? 'refresh-cw' : 'audio-lines'}
-                            size="sm"
-                            color="coverTextSecondary"
+                            size="md"
+                            color={
+                                loadingSimilar
+                                    ? 'coverAccent'
+                                    : 'coverTextSecondary'
+                            }
                         />
-                        <Text style={styles.microLabel}>相似电台</Text>
                     </Pressable>
                     <Pressable
                         onPress={() =>
@@ -254,16 +255,13 @@ export const PlayControls = memo(function PlayControlsBase({
                     >
                         <Icon
                             name={REPEAT_ICON[repeatMode]}
-                            size="sm"
-                            color="coverTextSecondary"
+                            size="md"
+                            color={
+                                repeatMode !== RepeatMode.Queue
+                                    ? 'coverAccent'
+                                    : 'coverTextSecondary'
+                            }
                         />
-                        <Text style={styles.microLabel}>
-                            {repeatMode === RepeatMode.Single
-                                ? '单曲'
-                                : repeatMode === RepeatMode.Shuffle
-                                ? '随机'
-                                : '循环'}
-                        </Text>
                     </Pressable>
                     <Pressable
                         onPress={() => showPlayQueuePanel()}
@@ -272,10 +270,9 @@ export const PlayControls = memo(function PlayControlsBase({
                     >
                         <Icon
                             name="list-music"
-                            size="sm"
+                            size="md"
                             color="coverTextSecondary"
                         />
-                        <Text style={styles.microLabel}>队列</Text>
                     </Pressable>
                 </View>
             )}
@@ -285,7 +282,7 @@ export const PlayControls = memo(function PlayControlsBase({
 
 const styles = StyleSheet.create({
     wrap: {
-        gap: 14,
+        gap: 12,
     },
     mainRow: {
         flexDirection: 'row',
@@ -297,9 +294,13 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
         elevation: 8,
+        shadowColor: '#000000',
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.45,
+        shadowOpacity: 0.28,
         shadowRadius: 16,
+    },
+    playWhiteSurface: {
+        backgroundColor: '#FFFFFF',
     },
     microRow: {
         flexDirection: 'row',
@@ -308,15 +309,9 @@ const styles = StyleSheet.create({
         paddingTop: 2,
     },
     microBtn: {
-        minWidth: 58,
+        width: 48,
         height: 40,
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 3,
-    },
-    microLabel: {
-        fontSize: 10.5,
-        color: 'rgba(255, 255, 255, 0.72)',
-        fontWeight: '500',
     },
 });

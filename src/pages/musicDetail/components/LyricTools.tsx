@@ -53,18 +53,21 @@ export const LyricTools = memo(function LyricToolsBase() {
                 label={t('musicDetail.lyricTools.offset')}
                 accessibilityLabel={t('musicDetail.lyricTools.offset')}
                 disabled={!timed}
+                hideLabel
                 onPress={openOffset}
             />
             <ToolButton
                 icon="a-large-small"
                 label={t('musicDetail.lyricTools.fontSize')}
                 accessibilityLabel={t('musicDetail.lyricTools.fontSize')}
+                hideLabel
                 onPress={openFontSize}
             />
             <ToolButton
                 icon="search"
                 label={t('musicDetail.searchLyric')}
                 accessibilityLabel={t('musicDetail.searchLyric')}
+                hideLabel
                 onPress={openSearchLyric}
             />
             {os === 'android' ? (
@@ -73,6 +76,7 @@ export const LyricTools = memo(function LyricToolsBase() {
                     label={t('musicDetail.lyricTools.floatingLyric')}
                     accent={floatingLyricEnabled}
                     selected={floatingLyricEnabled}
+                    hideLabel
                     accessibilityLabel={t(
                         'musicDetail.lyricTools.floatingLyric',
                     )}
@@ -84,6 +88,7 @@ export const LyricTools = memo(function LyricToolsBase() {
                 icon="ellipsis-vertical"
                 label={t('common.more')}
                 accessibilityLabel={t('common.more')}
+                hideLabel
                 onPress={openMore}
             />
         </View>

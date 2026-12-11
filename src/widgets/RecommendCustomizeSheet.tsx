@@ -18,7 +18,6 @@ import { showToast } from '@/components/overlay';
 import {
     fetchRecommendConfig,
     updateRecommendConfig,
-    type RecommendConfigDto,
 } from '@/core/nasRecommendClient';
 import {
     CouiCard,
@@ -52,10 +51,6 @@ export function RecommendCustomizeSheet({
     const [blockedArtistsText, setBlockedArtistsText] = useState('');
     const [syncPlaylist, setSyncPlaylist] = useState(true);
     const [takeoverRandom, setTakeoverRandom] = useState(false);
-    const [metaInfo, setMetaInfo] = useState<Pick<
-        RecommendConfigDto,
-        'llm' | 'embeat'
-    > | null>(null);
 
     useEffect(() => {
         if (!visible) {
@@ -72,7 +67,6 @@ export function RecommendCustomizeSheet({
                 setBlockedArtistsText((cfg.blockedArtists ?? []).join(', '));
                 setSyncPlaylist(cfg.planB?.syncPlaylistEnabled ?? true);
                 setTakeoverRandom(cfg.planB?.takeoverRandomSongs ?? false);
-                setMetaInfo({ llm: cfg.llm, embeat: cfg.embeat });
             })
             .catch(err => {
                 showToast(
@@ -369,51 +363,29 @@ export function RecommendCustomizeSheet({
 
                             <CouiCard>
                                 <CouiListRow
-                                    title="同步到方案 B 固定歌单"
-                                    subtitle="自动更新 Navidrome「每日定制推荐」"
+                                    title="同步每日定制歌单"
                                     trailing={
                                         <CouiSwitch
                                             checked={syncPlaylist}
                                             onCheckedChange={setSyncPlaylist}
-                                            accessibilityLabel="同步到方案 B 固定歌单"
+                                            accessibilityLabel="同步每日定制歌单"
                                         />
                                     }
                                     onPress={() => setSyncPlaylist(v => !v)}
                                 />
                                 <CouiListRow
-                                    title="接管方案 B 原生随机 50 首"
-                                    subtitle="在网关层用本定制歌单响应随机推荐请求"
+                                    title="接管随机推荐 50 首"
                                     showDivider={false}
                                     trailing={
                                         <CouiSwitch
                                             checked={takeoverRandom}
                                             onCheckedChange={setTakeoverRandom}
-                                            accessibilityLabel="接管方案 B 原生随机 50 首"
+                                            accessibilityLabel="接管随机推荐 50 首"
                                         />
                                     }
                                     onPress={() => setTakeoverRandom(v => !v)}
                                 />
                             </CouiCard>
-
-                            {metaInfo ? (
-                                <Text
-                                    style={[
-                                        styles.engineFoot,
-                                        {
-                                            color: colors.onSurfaceVariantSummary,
-                                        },
-                                    ]}
-                                >
-                                    AI 密钥：
-                                    {metaInfo.llm?.hasApiKey
-                                        ? `已就绪 (${metaInfo.llm.model})`
-                                        : '请到 NAS :3100 控制台填写'}{' '}
-                                    | Embeat：
-                                    {metaInfo.embeat?.mode === 'disabled'
-                                        ? '降级相似图谱'
-                                        : metaInfo.embeat?.mode}
-                                </Text>
-                            ) : null}
 
                             <Pressable
                                 onPress={handleSave}
@@ -537,11 +509,6 @@ const styles = StyleSheet.create({
         borderRadius: 14,
         paddingHorizontal: 12,
         fontSize: 14,
-    },
-    engineFoot: {
-        fontSize: 12,
-        textAlign: 'center',
-        paddingHorizontal: 12,
     },
     saveBtn: {
         height: 48,
