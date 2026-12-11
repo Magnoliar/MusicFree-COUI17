@@ -305,6 +305,23 @@ export async function updateRecommendConfig(
     return data.config;
 }
 
+export async function reportRecommendFeedback(payload: {
+    action: 'skip' | 'dislike' | 'like';
+    title: string;
+    artist?: string;
+    album?: string;
+    playedSec?: number;
+    durationSec?: number;
+}): Promise<void> {
+    await requestRecommendApi<{ ok: boolean }>(
+        '/api/intake/recommend/feedback',
+        {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        },
+    );
+}
+
 /**
  * 将 NAS 推荐曲目映射为 MusicFree 可直接投喂给 player 的标准 MusicItem
  * 本地无损曲目优先走增强版 Navidrome 插件，同时内嵌 NAS 流式直出代理兜底地址确保零配置秒播

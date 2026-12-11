@@ -9,10 +9,6 @@ import { download, isDownloadSupported } from '@/core/download';
 import { history } from '@/core/history';
 import { localMusic } from '@/core/localMusic';
 import { mediaMeta } from '@/core/mediaMeta';
-import {
-    fetchSimilarRecommendations,
-    toPlayableMusicItem,
-} from '@/core/nasRecommendClient';
 import { player, usePlaybackRate } from '@/core/player';
 import { playlist, useIsFavorite } from '@/core/playlist';
 import { usePlugin } from '@/core/plugin';
@@ -33,6 +29,7 @@ import {
     formatPlaybackRate,
     showPlaybackRatePicker,
 } from './playbackRatePicker';
+import { RecommendFeedbackRows } from './RecommendFeedbackRows';
 import { showSharePosterPanel } from './SharePosterPanel';
 import { showSleepTimerPanel } from './SleepTimerPanel';
 
@@ -170,34 +167,6 @@ function MusicItemOptionsPanelView({
     const addToQueue = () => {
         player.enqueue(item).catch(failed);
         close();
-    };
-    const playSimilarRadio = async () => {
-        close();
-        showToast('正在寻找相似听感电台...', { type: 'info' });
-        try {
-            const res = await fetchSimilarRecommendations({
-                title,
-                artist: artist ?? '',
-                album: album ?? '',
-                limit: 20,
-            });
-            const tracks = res.tracks.map(toPlayableMusicItem);
-            if (tracks.length === 0) {
-                showToast('暂未找到匹配相似曲目', { type: 'warning' });
-                return;
-            }
-            const firstTrack = tracks[0];
-            if (firstTrack) {
-                await player.replaceQueueAndPlay(firstTrack, tracks);
-                showToast(`已载入 ${tracks.length} 首相似电台`, {
-                    type: 'success',
-                });
-            }
-        } catch (err) {
-            showToast(err instanceof Error ? err.message : '获取相似歌曲失败', {
-                type: 'error',
-            });
-        }
     };
     // 下载：按设置里的默认下载音质入队；判重与回执与正在播放页共用一处实现
     const startDownload = () => {
@@ -493,11 +462,7 @@ function MusicItemOptionsPanelView({
                     label={t('musicItemOptionsPanel.actions.editLyric')}
                     onPress={editLyric}
                 />
-                <PanelRow
-                    icon="audio-lines"
-                    label="听相似歌曲"
-                    onPress={playSimilarRadio}
-                />
+                <RecommendFeedbackRows item={item} close={close} />
                 <PanelRow
                     icon="list-end"
                     label={t('musicItemOptionsPanel.actions.addToQueue')}

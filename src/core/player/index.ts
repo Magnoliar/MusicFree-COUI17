@@ -6,6 +6,7 @@
  */
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { recommendFeedbackTracker } from '@/core/recommendFeedbackTracker';
 import { delay } from '@/infra/timer';
 import {
     audioEngine,
@@ -217,6 +218,7 @@ export class Player implements IPlayer {
     }
 
     async pause(): Promise<void> {
+        recommendFeedbackTracker.onPauseOrStop();
         await this.setup();
         return this.#slots.pause();
     }
@@ -229,11 +231,19 @@ export class Player implements IPlayer {
     }
 
     async skipToNext(): Promise<void> {
+        const cur = this.#currentMusic;
+        const pos = this.#lastPosition;
+        const dur = this.#lastSavedDuration || cur?.duration || 0;
+        recommendFeedbackTracker.onManualSkipNext(cur, {
+            position: pos,
+            duration: dur,
+        });
         await this.setup();
         return this.#slots.skipToNext();
     }
 
     async skipToPrevious(): Promise<void> {
+        recommendFeedbackTracker.onManualSkipPrevious();
         await this.setup();
         return this.#slots.skipToPrevious();
     }

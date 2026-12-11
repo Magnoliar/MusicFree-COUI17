@@ -14,9 +14,10 @@ import { mediaLibrary } from '@/core/mediaLibrary';
 import { mediaMeta } from '@/core/mediaMeta';
 import { nasHoarder } from '@/core/nasHoarder';
 import { playbackRouter } from '@/core/playbackRouter';
-import { player } from '@/core/player';
+import { PlaybackState, player } from '@/core/player';
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
+import { recommendFeedbackTracker } from '@/core/recommendFeedbackTracker';
 import { sessionLyric } from '@/core/sessionLyric';
 import { sleepTimer } from '@/core/sleepTimer';
 import { t } from '@/i18n';
@@ -74,13 +75,38 @@ export async function bootstrap(): Promise<void> {
         }
     });
     player.subscribePlaybackStarted(item => history.add(item));
-    // 同步当前曲目播放路线并监听 80% 完播静默入库
+    // 配置切歌负反馈红心判定，并同步当前曲目播放路线、80% 完播入库及延迟跳过确认
+    recommendFeedbackTracker.configure({
+        isFavorited: item =>
+            playlist
+                .getFavoriteMusic()
+                .some(f => f.platform === item.platform && f.id === item.id),
+    });
+    let isPlayingNow = false;
     player.subscribeCurrentMusic(item =>
         playbackRouter?.syncCurrentTrack(item),
     );
-    player.subscribeProgress(progress =>
-        nasHoarder?.handlePlaybackProgress(player.getCurrentMusic(), progress),
-    );
+    player.subscribePlaybackState(state => {
+        isPlayingNow = state === PlaybackState.Playing;
+        if (
+            state !== PlaybackState.Playing &&
+            state !== PlaybackState.Buffering &&
+            state !== PlaybackState.Loading
+        ) {
+            recommendFeedbackTracker.onPauseOrStop();
+        }
+    });
+    player.subscribeProgress(progress => {
+        const current = player.getCurrentMusic();
+        if (nasHoarder?.handlePlaybackProgress(current, progress) && current) {
+            recommendFeedbackTracker.onPositiveFeedback(current);
+        }
+        recommendFeedbackTracker.onPlaybackTick(
+            current,
+            progress.position,
+            isPlayingNow,
+        );
+    });
 
     try {
         // 歌单启动迁移：读 legacy LocalSheet.* → 写干净 Playlist.*（setup 恒 resolve、独立于插件/播放器）

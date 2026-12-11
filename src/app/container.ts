@@ -21,6 +21,7 @@ import { PlaybackRouter, providePlaybackRouter } from '@/core/playbackRouter';
 import { Player, providePlayer } from '@/core/player';
 import { Playlist, providePlaylist } from '@/core/playlist';
 import { PluginManager, providePluginManager } from '@/core/plugin';
+import { recommendFeedbackTracker } from '@/core/recommendFeedbackTracker';
 import { provideSessionLyric, SessionLyric } from '@/core/sessionLyric';
 import { SleepTimer, provideSleepTimer } from '@/core/sleepTimer';
 import { provideTheme, Theme } from '@/core/theme';
@@ -86,12 +87,18 @@ export function assembleContainer(): void {
     const history = new History({ config });
     provideHistory(history);
 
-    // —— playlist：依赖 config + errorLog，并接入囤囤鼠收藏与歌单入库触发 ——
+    // —— playlist：依赖 config + errorLog，并接入囤囤鼠与推荐正向纠偏 ——
     const playlist = new Playlist({
         config,
         errorLog,
-        onMusicAdded: (playlistId, items) =>
-            nasHoarder.handlePlaylistAdded(playlistId, items),
+        onMusicAdded: (playlistId, items) => {
+            nasHoarder.handlePlaylistAdded(playlistId, items);
+            if (playlistId === 'favorite') {
+                items.forEach(item =>
+                    recommendFeedbackTracker.onPositiveFeedback(item),
+                );
+            }
+        },
     });
     providePlaylist(playlist);
 
