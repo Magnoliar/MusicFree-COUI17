@@ -9,7 +9,7 @@ import { Text } from '@/components/ui/Text';
 import { player, useProgress } from '@/core/player';
 import { space, useColors } from '@/design';
 import { useT } from '@/i18n';
-import { CouiSlider } from '@/theme/coui17';
+import { CouiSlider } from '@/theme/coui17/components/CouiSlider';
 import { colord } from '@/utils/color';
 import { formatDuration } from '@/utils/time';
 

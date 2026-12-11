@@ -3,13 +3,13 @@
  * 保留原版横滑切歌与点按进入播放页全部交互，接入 usePlaybackRouteInfo 展示极简音源状态点
  */
 import { useNavigation } from '@react-navigation/native';
-import { BlurView } from 'expo-blur';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, type RefObject } from 'react';
 import {
     StyleSheet,
     Text as RNText,
     View,
     type LayoutChangeEvent,
+    type ViewInstance,
     type ViewStyle,
 } from 'react-native';
 import {
@@ -40,12 +40,12 @@ import {
 import { layout, space } from '@/design';
 import { useLayoutClass, type LayoutClass } from '@/hooks/useLayoutClass';
 import { useT } from '@/i18n';
-import { useCouiTheme } from '@/theme/coui17';
+import { CouiGlassSurface, useCouiTheme } from '@/theme/coui17';
 import { firstNonBlank } from '@/utils/text';
 
 import { showPlayQueuePanel } from './overlays/PlayQueuePanel';
 
-const COVER = 40;
+const COVER = 38;
 const ACTIVATE_X = 12;
 const FAIL_Y = 8;
 const TRIGGER_VELOCITY = 650;
@@ -83,12 +83,14 @@ function MiniCapsuleProgress() {
 interface MusicBarProps {
     /** 底部额外抬升高度，供首页底部悬浮胶囊导航栏避让 */
     floatingOffset?: number;
+    /** 来自页面级 BlurTargetView 的模糊采集目标 */
+    blurTarget?: RefObject<ViewInstance | null>;
 }
 
 /** 迷你悬浮毛玻璃播放胶囊 */
-export function MusicBar({ floatingOffset = 0 }: MusicBarProps) {
+export function MusicBar({ floatingOffset = 0, blurTarget }: MusicBarProps) {
     const t = useT();
-    const { colors, dimens, isDark } = useCouiTheme();
+    const { colors, isDark } = useCouiTheme();
     const insets = useSafeAreaInsets();
     const navigation = useNavigation();
     const current = useCurrentMusic();
@@ -210,6 +212,9 @@ export function MusicBar({ floatingOffset = 0 }: MusicBarProps) {
     const bottomSpace =
         floatingOffset > 0 ? floatingOffset : Math.max(insets.bottom, 10) + 6;
 
+    const miniHeight = 54;
+    const miniRadius = 27;
+
     return (
         <View
             pointerEvents="box-none"
@@ -219,143 +224,119 @@ export function MusicBar({ floatingOffset = 0 }: MusicBarProps) {
                 rowLayout,
             ]}
         >
-            <View
-                style={[
-                    styles.capsuleShadow,
-                    {
-                        height: dimens.miniPlayerHeight,
-                        borderRadius: dimens.miniPlayerRadius,
-                        shadowOpacity: isDark ? 0.48 : 0.1,
-                    },
-                ]}
+            <CouiGlassSurface
+                blurTarget={blurTarget}
+                borderRadius={miniRadius}
+                intensity={isDark ? 48 : 66}
+                style={{ height: miniHeight }}
             >
-                <View
-                    style={[
-                        styles.capsuleClip,
-                        {
-                            borderRadius: dimens.miniPlayerRadius,
-                            borderColor: colors.glassBorder,
-                            backgroundColor: colors.glassFill,
-                        },
-                    ]}
-                >
-                    <BlurView
-                        intensity={isDark ? 46 : 56}
-                        tint={isDark ? 'dark' : 'light'}
-                        style={StyleSheet.absoluteFill}
-                    />
-                    <View style={styles.row}>
-                        <GestureDetector gesture={gesture}>
-                            <Animated.View
-                                style={[styles.main, mainAnimated]}
-                                onLayout={(e: LayoutChangeEvent) => {
-                                    mainWidth.value =
-                                        e.nativeEvent.layout.width;
-                                }}
-                                accessible
-                                accessibilityRole="button"
-                                accessibilityLabel={mainLabel}
-                                accessibilityActions={[
-                                    {
-                                        name: 'activate',
-                                        label: t('musicBar.a11y.openPlayer'),
-                                    },
-                                    ...(canSkip
-                                        ? [
-                                              {
-                                                  name: 'previous',
-                                                  label: t(
-                                                      'musicBar.a11y.previous',
-                                                  ),
-                                              },
-                                              {
-                                                  name: 'next',
-                                                  label: t(
-                                                      'musicBar.a11y.next',
-                                                  ),
-                                              },
-                                          ]
-                                        : []),
-                                ]}
-                                onAccessibilityAction={e => {
-                                    const action = e.nativeEvent.actionName;
-                                    if (action === 'next') {
-                                        skipNext();
-                                    } else if (action === 'previous') {
-                                        skipPrev();
-                                    } else {
-                                        openDetail();
-                                    }
-                                }}
-                            >
-                                <MediaCover
-                                    source={current.artwork}
-                                    fallbackIcon="disc-3"
-                                    radius={dimens.coverSmallCornerRadius}
-                                    size={COVER}
-                                />
-                                <View style={styles.textCol}>
-                                    <RNText
-                                        numberOfLines={1}
-                                        style={[
-                                            styles.titleText,
-                                            { color: colors.onSurface },
-                                        ]}
-                                    >
-                                        {title}
-                                    </RNText>
-                                    {metaLine ? (
-                                        <View style={styles.metaRow}>
-                                            <View
-                                                style={[
-                                                    styles.routeDot,
-                                                    {
-                                                        backgroundColor:
-                                                            dotColor,
-                                                    },
-                                                ]}
-                                            />
-                                            <RNText
-                                                numberOfLines={1}
-                                                style={[
-                                                    styles.metaText,
-                                                    {
-                                                        color: colors.onSurfaceSecondary,
-                                                    },
-                                                ]}
-                                            >
-                                                {metaLine}
-                                            </RNText>
-                                        </View>
-                                    ) : null}
-                                </View>
-                            </Animated.View>
-                        </GestureDetector>
-                        <IconButton
-                            icon={playIcon}
-                            busy={isBuffering}
-                            accessibilityLabel={
-                                inPlayback
-                                    ? t('musicBar.a11y.pause')
-                                    : t('common.play')
-                            }
-                            onPress={() => {
-                                if (inPlayback) {
-                                    player.pause().catch(() => {});
+                <View style={styles.row}>
+                    <GestureDetector gesture={gesture}>
+                        <Animated.View
+                            style={[styles.main, mainAnimated]}
+                            onLayout={(e: LayoutChangeEvent) => {
+                                mainWidth.value = e.nativeEvent.layout.width;
+                            }}
+                            accessible
+                            accessibilityRole="button"
+                            accessibilityLabel={mainLabel}
+                            accessibilityActions={[
+                                {
+                                    name: 'activate',
+                                    label: t('musicBar.a11y.openPlayer'),
+                                },
+                                ...(canSkip
+                                    ? [
+                                          {
+                                              name: 'previous',
+                                              label: t(
+                                                  'musicBar.a11y.previous',
+                                              ),
+                                          },
+                                          {
+                                              name: 'next',
+                                              label: t('musicBar.a11y.next'),
+                                          },
+                                      ]
+                                    : []),
+                            ]}
+                            onAccessibilityAction={e => {
+                                const action = e.nativeEvent.actionName;
+                                if (action === 'next') {
+                                    skipNext();
+                                } else if (action === 'previous') {
+                                    skipPrev();
                                 } else {
-                                    player.play().catch(() => {});
+                                    openDetail();
                                 }
                             }}
-                        />
-                        <IconButton
-                            icon="list-music"
-                            accessibilityLabel={t('musicBar.a11y.queue')}
-                            onPress={openQueue}
-                        />
-                    </View>
-                    <MiniCapsuleProgress />
+                        >
+                            <MediaCover
+                                source={current.artwork}
+                                fallbackIcon="disc-3"
+                                radius={10}
+                                size={COVER}
+                            />
+                            <View style={styles.textCol}>
+                                <RNText
+                                    numberOfLines={1}
+                                    style={[
+                                        styles.titleText,
+                                        { color: colors.onSurface },
+                                    ]}
+                                >
+                                    {title}
+                                </RNText>
+                                {metaLine ? (
+                                    <View style={styles.metaRow}>
+                                        <View
+                                            style={[
+                                                styles.routeDot,
+                                                {
+                                                    backgroundColor: dotColor,
+                                                },
+                                            ]}
+                                        />
+                                        <RNText
+                                            numberOfLines={1}
+                                            style={[
+                                                styles.metaText,
+                                                {
+                                                    color: colors.onSurfaceSecondary,
+                                                },
+                                            ]}
+                                        >
+                                            {metaLine}
+                                        </RNText>
+                                    </View>
+                                ) : null}
+                            </View>
+                        </Animated.View>
+                    </GestureDetector>
+                    <IconButton
+                        icon={playIcon}
+                        busy={isBuffering}
+                        accessibilityLabel={
+                            inPlayback
+                                ? t('musicBar.a11y.pause')
+                                : t('common.play')
+                        }
+                        onPress={() => {
+                            if (inPlayback) {
+                                player.pause().catch(() => {});
+                            } else {
+                                player.play().catch(() => {});
+                            }
+                        }}
+                    />
+                    <IconButton
+                        icon="list-music"
+                        accessibilityLabel={t('musicBar.a11y.queue')}
+                        onPress={openQueue}
+                    />
                 </View>
-            </View>
+                <MiniCapsuleProgress />
+            </CouiGlassSurface>
         </View>
     );
 }

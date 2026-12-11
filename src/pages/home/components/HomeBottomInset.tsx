@@ -11,6 +11,6 @@ import { useHasCurrentMusic } from '@/core/player';
 export function HomeBottomInset() {
     const insets = useSafeAreaInsets();
     const hasCurrent = useHasCurrentMusic();
-    const height = Math.max(insets.bottom, 12) + (hasCurrent ? 148 : 84);
+    const height = Math.max(insets.bottom, 12) + (hasCurrent ? 140 : 82);
     return <View style={{ height }} />;
 }

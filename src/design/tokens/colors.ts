@@ -152,9 +152,9 @@ export interface Colors {
 }
 
 export const lightColors: Colors = {
-    background: palette.neutral50,
+    background: palette.neutral100,
     surface: palette.neutral0,
-    surfaceVariant: palette.neutral150,
+    surfaceVariant: '#e8eaed',
     overlaySurface: palette.neutral0,
     text: palette.neutral750,
     textSecondary: palette.neutral600,
@@ -172,7 +172,7 @@ export const lightColors: Colors = {
     warningSoft: alpha(palette.amber, 0.12),
     info: palette.blue,
     onInfo: palette.neutral0,
-    border: alpha(palette.neutral1000, 0.12),
+    border: alpha(palette.neutral1000, 0.08),
     mask: alpha(palette.neutral1000, 0.4),
     shadow: palette.neutral1000,
     ripple: alpha(palette.neutral1000, 0.1),
@@ -182,12 +182,12 @@ export const lightColors: Colors = {
 
 export const darkColors: Colors = {
     background: palette.neutral950,
-    surface: palette.neutral850,
-    surfaceVariant: palette.neutral800,
-    overlaySurface: palette.neutral850,
+    surface: '#1c1c1e',
+    surfaceVariant: '#2a2a2e',
+    overlaySurface: '#1c1c1e',
     text: palette.neutral50,
-    textSecondary: palette.neutral400,
-    textDisabled: palette.neutral600,
+    textSecondary: '#98989f',
+    textDisabled: '#58585e',
     primary: palette.blueBright,
     onPrimary: palette.neutral0,
     primarySoft: alpha(palette.blueBright, 0.22),
@@ -201,10 +201,10 @@ export const darkColors: Colors = {
     warningSoft: alpha(palette.amberBright, 0.16),
     info: palette.blueBright,
     onInfo: palette.neutral0,
-    border: alpha(palette.neutral0, 0.1),
-    mask: alpha(palette.neutral1000, 0.6),
+    border: alpha(palette.neutral0, 0.09),
+    mask: alpha(palette.neutral1000, 0.64),
     shadow: palette.neutral1000,
-    ripple: alpha(palette.neutral0, 0.1),
+    ripple: alpha(palette.neutral0, 0.08),
     knob: palette.neutral0,
     ...coverImmersive,
 };

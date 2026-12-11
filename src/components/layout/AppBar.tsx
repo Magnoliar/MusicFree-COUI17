@@ -16,27 +16,23 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePressAnimation } from '@/components/hooks/usePressAnimation';
-import { IconButton, iconButtonEdgeInset } from '@/components/ui/IconButton';
+import { Icon } from '@/components/ui/Icon';
 import { Text } from '@/components/ui/Text';
-import { layout, opacity, pressScale, space, useColors } from '@/design';
+import { layout, opacity, pressScale, useColors } from '@/design';
 import { useCompactHeight } from '@/hooks/useCompactHeight';
 import { useLayoutClass } from '@/hooks/useLayoutClass';
 import { useT } from '@/i18n';
+import { colord } from '@/utils/color';
 
-import { APP_BAR_BORDER_WIDTH, appBarRowStyleFor } from './appBarLayout';
+import { appBarRowStyleFor } from './appBarLayout';
 
 import type { IconName } from '@/components/ui/icons.generated';
 import type { ContentColumnKind } from '@/hooks/useContentColumn';
 
-/** 行内边距：两端图标按钮外推后，图标本体落在内容线上 */
-const ROW_INSET = iconButtonEdgeInset(layout.screenGutter);
-
-/** 行的共有排布；两档行高各自 spread 出一份静态样式 */
 const ROW_BASE = {
     flexDirection: 'row',
     alignItems: 'center',
-    /** 两端子元素都是图标按钮 / 文字动作，外推后图标本体才落在内容线上 */
-    paddingHorizontal: ROW_INSET,
+    paddingHorizontal: layout.screenGutter,
 } as const;
 
 type AppBarActionTone = 'text' | 'textSecondary' | 'primary' | 'danger';
@@ -88,12 +84,64 @@ interface AppBarProps {
     style?: StyleProp<ViewStyle>;
 }
 
-/** 文字动作按钮：tone 着色文本 + 44 命中区，按压 / 禁用反馈对齐 IconButton */
+const CIRCLE_BTN_SIZE = 40;
+
+/** COBO / ColorOS 17 顶栏 40dp 悬浮圆形玻璃按钮 */
+function ToolbarCircleButton({
+    icon,
+    label,
+    onPress,
+    disabled,
+    tone = 'text',
+}: AppBarIconAction) {
+    const colors = useColors();
+    const isDark = colord(colors.background).isDark();
+    const { animatedStyle, onPressIn, onPressOut } = usePressAnimation(
+        0.9,
+        disabled,
+    );
+    const isNeutral = tone === 'text' || tone === 'textSecondary';
+    const iconColor = disabled && isNeutral ? 'textDisabled' : tone;
+    return (
+        <Pressable
+            onPress={disabled ? undefined : onPress}
+            onPressIn={disabled ? undefined : onPressIn}
+            onPressOut={disabled ? undefined : onPressOut}
+            disabled={disabled}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ disabled: disabled ?? false }}
+            style={[
+                styles.circleBtn,
+                {
+                    backgroundColor: isDark
+                        ? 'rgba(255, 255, 255, 0.12)'
+                        : 'rgba(255, 255, 255, 0.94)',
+                    borderColor: isDark
+                        ? 'rgba(255, 255, 255, 0.18)'
+                        : 'rgba(255, 255, 255, 0.96)',
+                    boxShadow: isDark
+                        ? '0 4px 12px rgba(0, 0, 0, 0.36)'
+                        : '0 4px 12px rgba(0, 0, 0, 0.06)',
+                },
+            ]}
+        >
+            <Animated.View style={disabled ? undefined : animatedStyle}>
+                <Icon name={icon} size="md" color={iconColor} />
+            </Animated.View>
+        </Pressable>
+    );
+}
+
+/** 文字动作按钮：COBO 风格圆角胶囊 + 柔投影，按压 / 禁用反馈对齐圆形按钮 */
 function AppBarTextButton({ action }: { action: AppBarTextAction }) {
+    const colors = useColors();
+    const isDark = colord(colors.background).isDark();
     const { animatedStyle, onPressIn, onPressOut } = usePressAnimation(
         pressScale.compact,
     );
-    const tone = action.tone ?? 'primary';
+    const tone = action.tone ?? 'text';
     const isNeutral = tone === 'text' || tone === 'textSecondary';
     const color = action.disabled && isNeutral ? 'textDisabled' : tone;
     return (
@@ -107,13 +155,24 @@ function AppBarTextButton({ action }: { action: AppBarTextAction }) {
             accessibilityState={{ disabled: action.disabled ?? false }}
             style={[
                 styles.textAction,
+                {
+                    backgroundColor: isDark
+                        ? 'rgba(255, 255, 255, 0.12)'
+                        : 'rgba(255, 255, 255, 0.94)',
+                    borderColor: isDark
+                        ? 'rgba(255, 255, 255, 0.16)'
+                        : 'rgba(255, 255, 255, 0.96)',
+                    boxShadow: isDark
+                        ? '0 4px 12px rgba(0, 0, 0, 0.32)'
+                        : '0 4px 12px rgba(0, 0, 0, 0.05)',
+                },
                 action.disabled && !isNeutral
                     ? { opacity: opacity.disabled }
                     : null,
             ]}
         >
             <Animated.View style={action.disabled ? undefined : animatedStyle}>
-                <Text size="md" weight="medium" color={color}>
+                <Text size="sm" weight="medium" color={color}>
                     {action.label}
                 </Text>
             </Animated.View>
@@ -121,7 +180,7 @@ function AppBarTextButton({ action }: { action: AppBarTextAction }) {
     );
 }
 
-/** 页面头部导航条 */
+/** 页面头部导航条（COUI 17 无底边框悬浮圆形按钮态） */
 export function AppBar({
     title,
     center,
@@ -135,11 +194,8 @@ export function AppBar({
     const insets = useSafeAreaInsets();
     const t = useT();
     const layoutClass = useLayoutClass();
-    // 平板：行内内容对齐到内容列（手机恒 undefined → 仍传原来的 styles.row 单值，prop 也一字不变）
     const rowLayout = appBarRowStyleFor(layoutClass, contentWidth);
-    // 矮窗（手机横屏）换矮档行高。两档都是静态样式，不按帧拼 { height } 字面量
     const rowBase = useCompactHeight() ? styles.rowCompact : styles.row;
-    // 无尾部动作时 center 右侧无物可靠，需自补到内容线（填充型 center 如首页搜索 pill 尤其明显）
     const hasTrailing = (actions?.length ?? 0) > 0 || overflow != null;
     return (
         <View
@@ -147,34 +203,36 @@ export function AppBar({
                 styles.container,
                 {
                     paddingTop: insets.top,
-                    backgroundColor: colors.surface,
-                    borderBottomColor: colors.border,
+                    backgroundColor: colors.background,
                 },
                 style,
             ]}
         >
             <View style={rowLayout ? [rowBase, rowLayout] : rowBase}>
-                <View style={styles.leading}>
-                    {leading ? (
-                        <IconButton
+                {leading ? (
+                    <View style={styles.leading}>
+                        <ToolbarCircleButton
                             icon={leading.icon}
-                            accessibilityLabel={leading.label}
+                            label={leading.label}
                             onPress={leading.onPress}
                             disabled={leading.disabled}
                             tone={leading.tone}
                         />
-                    ) : null}
-                </View>
+                    </View>
+                ) : null}
                 <View
                     style={[
                         styles.center,
-                        hasTrailing ? null : styles.centerToGutter,
+                        leading ? styles.centerWithLeading : null,
+                        hasTrailing
+                            ? styles.centerWithTrailing
+                            : styles.centerToGutter,
                     ]}
                 >
                     {center ??
                         (title != null ? (
                             <Text
-                                size="lg"
+                                size="xl"
                                 weight="bold"
                                 numberOfLines={1}
                                 style={styles.title}
@@ -183,28 +241,33 @@ export function AppBar({
                             </Text>
                         ) : null)}
                 </View>
-                {actions?.map(action =>
-                    'icon' in action ? (
-                        <IconButton
-                            key={action.label}
-                            icon={action.icon}
-                            accessibilityLabel={action.label}
-                            onPress={action.onPress}
-                            disabled={action.disabled}
-                            tone={action.tone}
+                <View style={styles.trailingActions}>
+                    {actions?.map(action =>
+                        'icon' in action ? (
+                            <ToolbarCircleButton
+                                key={action.label}
+                                icon={action.icon}
+                                label={action.label}
+                                onPress={action.onPress}
+                                disabled={action.disabled}
+                                tone={action.tone}
+                            />
+                        ) : (
+                            <AppBarTextButton
+                                key={action.label}
+                                action={action}
+                            />
+                        ),
+                    )}
+                    {overflow ? (
+                        <ToolbarCircleButton
+                            icon="ellipsis-vertical"
+                            label={overflow.label ?? t('common.more')}
+                            onPress={overflow.onPress}
+                            disabled={overflow.disabled}
                         />
-                    ) : (
-                        <AppBarTextButton key={action.label} action={action} />
-                    ),
-                )}
-                {overflow ? (
-                    <IconButton
-                        icon="ellipsis-vertical"
-                        accessibilityLabel={overflow.label ?? t('common.more')}
-                        onPress={overflow.onPress}
-                        disabled={overflow.disabled}
-                    />
-                ) : null}
+                    ) : null}
+                </View>
             </View>
         </View>
     );
@@ -212,32 +275,54 @@ export function AppBar({
 
 const styles = StyleSheet.create({
     container: {
-        borderBottomWidth: APP_BAR_BORDER_WIDTH,
+        borderBottomWidth: 0,
     },
-    row: { ...ROW_BASE, height: layout.appBarHeight },
-    /** 矮窗档：只换高度，内容线与排布不变 */
-    rowCompact: { ...ROW_BASE, height: layout.appBarCompactHeight },
+    row: {
+        ...ROW_BASE,
+        paddingHorizontal: layout.screenGutter,
+        height: layout.appBarHeight,
+    },
+    rowCompact: {
+        ...ROW_BASE,
+        paddingHorizontal: layout.screenGutter,
+        height: layout.appBarCompactHeight,
+    },
     leading: {
-        width: layout.hitTarget,
+        justifyContent: 'center',
+    },
+    circleBtn: {
+        width: CIRCLE_BTN_SIZE,
+        height: CIRCLE_BTN_SIZE,
+        borderRadius: CIRCLE_BTN_SIZE / 2,
+        borderWidth: 0.8,
         alignItems: 'center',
         justifyContent: 'center',
     },
     center: {
         flex: 1,
     },
-    /** 无尾部动作时把 center 自身补到内容线（填充型 center 不能贴到壳边距上） */
+    centerWithLeading: {
+        marginLeft: 12,
+    },
+    centerWithTrailing: {
+        marginRight: 8,
+    },
     centerToGutter: {
-        marginRight: layout.screenGutter - ROW_INSET,
+        marginRight: 0,
     },
     title: {
-        /** 接在 leading 槽(44)之后固定留白，标题起点 = ROW_INSET + hitTarget + lg */
-        marginLeft: space.lg,
+        marginLeft: 2,
+    },
+    trailingActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
     },
     textAction: {
-        minWidth: layout.hitTarget,
-        height: layout.hitTarget,
-        /** 贴边时文字也要落在内容线：ROW_INSET + md = screenGutter */
-        paddingHorizontal: space.md,
+        height: 36,
+        borderRadius: 18,
+        borderWidth: 0.8,
+        paddingHorizontal: 14,
         alignItems: 'center',
         justifyContent: 'center',
     },

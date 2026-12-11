@@ -11,7 +11,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { elevation, layout, radius, space, useColors, zIndex } from '@/design';
+import { elevation, layout, space, useColors, zIndex } from '@/design';
 
 import { removeDialog } from '../kernel/controller';
 
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
         width: '100%',
         maxWidth: layout.dialogMaxWidth,
         maxHeight: '100%',
-        borderRadius: radius.lg,
+        borderRadius: 28,
         padding: space.xl,
     },
 });

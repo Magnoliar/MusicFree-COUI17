@@ -24,14 +24,13 @@ import {
 } from '@/design';
 import { colord } from '@/utils/color';
 
-// 轨道 48×28、thumb 22
-const TRACK_W = 48; // 48
-const TRACK_H = 26; // 轨道高（不在 space 阶梯上）
-const THUMB = 20; // thumb 直径（专属常数，轨道内四向留 3 均等余量）
-const INSET = 3; // thumb 目标外沿留白（四向一致）
-// track 的 1dp 边框在内侧，flex 子节点起点已内缩 1dp；平移端点扣掉边框使实测外沿留白 = INSET
-const THUMB_OFF_X = INSET - borderWidth.hairline; // 2：关态 thumb 平移起点
-const THUMB_ON_X = TRACK_W - THUMB - INSET - borderWidth.hairline; // 20：开态 thumb 平移终点
+// ColorOS 17 开关几何：44×24、圆珠 18、内边距 3
+const TRACK_W = 44;
+const TRACK_H = 24;
+const THUMB = 18;
+const INSET = 3;
+const THUMB_OFF_X = INSET;
+const THUMB_ON_X = TRACK_W - THUMB - INSET;
 
 interface SwitchProps {
     checked: boolean;
@@ -65,21 +64,19 @@ export function Switch({
             easing: easing.standard,
         });
     }, [checked, progress]);
-    // 开态轨道：禁用走中性灰 textDisabled（避免饱和色乘透明度发脏），否则 primary
+    const isDark = colord(colors.background).isDark();
+    const offTrackColor = isDark
+        ? 'rgba(255, 255, 255, 0.22)'
+        : 'rgba(0, 0, 0, 0.14)';
+    // 开态轨道：禁用走中性灰 textDisabled，否则 primary
     const onTrackColor = disabled ? colors.textDisabled : colors.primary;
-    // 开态描边：启用态开轨道无描边（primary 底不需要），禁用态保留描边兜底可辨识
-    const openBorderColor = disabled ? colors.border : 'transparent';
     const trackStyle = useAnimatedStyle(() => ({
         backgroundColor: interpolateColor(
             progress.value,
             [0, 1],
-            [colors.surfaceVariant, onTrackColor],
+            [offTrackColor, onTrackColor],
         ),
-        borderColor: interpolateColor(
-            progress.value,
-            [0, 1],
-            [colors.border, openBorderColor],
-        ),
+        borderColor: 'transparent',
     }));
     const thumbStyle = useAnimatedStyle(() => ({
         transform: [

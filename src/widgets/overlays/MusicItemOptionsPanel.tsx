@@ -9,6 +9,10 @@ import { download, isDownloadSupported } from '@/core/download';
 import { history } from '@/core/history';
 import { localMusic } from '@/core/localMusic';
 import { mediaMeta } from '@/core/mediaMeta';
+import {
+    fetchSimilarRecommendations,
+    toPlayableMusicItem,
+} from '@/core/nasRecommendClient';
 import { player, usePlaybackRate } from '@/core/player';
 import { playlist, useIsFavorite } from '@/core/playlist';
 import { usePlugin } from '@/core/plugin';
@@ -98,7 +102,7 @@ function MusicItemOptionsPanelView({
     const title = firstNonBlank(item.title) ?? t('media.unknownTitle');
     const artist = firstNonBlank(item.artist);
     const album = firstNonBlank(item.album);
-    const subtitle = [artist, album].filter(Boolean).join(' · ');
+    const subtitle = [artist, album].filter(Boolean).join(' / ');
     /**
      * 下载行只有两态：已下载（只读展示）/ 未下载（可点）
      *
@@ -166,6 +170,34 @@ function MusicItemOptionsPanelView({
     const addToQueue = () => {
         player.enqueue(item).catch(failed);
         close();
+    };
+    const playSimilarRadio = async () => {
+        close();
+        showToast('正在寻找相似听感电台...', { type: 'info' });
+        try {
+            const res = await fetchSimilarRecommendations({
+                title,
+                artist: artist ?? '',
+                album: album ?? '',
+                limit: 20,
+            });
+            const tracks = res.tracks.map(toPlayableMusicItem);
+            if (tracks.length === 0) {
+                showToast('暂未找到匹配相似曲目', { type: 'warning' });
+                return;
+            }
+            const firstTrack = tracks[0];
+            if (firstTrack) {
+                await player.replaceQueueAndPlay(firstTrack, tracks);
+                showToast(`已载入 ${tracks.length} 首相似电台`, {
+                    type: 'success',
+                });
+            }
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : '获取相似歌曲失败', {
+                type: 'error',
+            });
+        }
     };
     // 下载：按设置里的默认下载音质入队；判重与回执与正在播放页共用一处实现
     const startDownload = () => {
@@ -411,7 +443,7 @@ function MusicItemOptionsPanelView({
                  * 下载行：已下载时是只读展示，其余一律是可点的「下载」（不表达中间态）
                  * 音质是全局设置、不逐首选，故这一行永远不打开选择器
                  * 本地来源的歌与不支持下载的平台整行隐藏——那两种不可用是恒真的，
-                 * 灰着没有信息量（与「查看评论·该插件不支持」不同，后者换首歌就能用）
+                 * 灰着没有信息量（与「查看评论 该插件不支持」不同，后者换首歌就能用）
                  */}
                 {isLocal || !isDownloadSupported ? null : (
                     <PanelRow
@@ -460,6 +492,11 @@ function MusicItemOptionsPanelView({
                     icon="pencil"
                     label={t('musicItemOptionsPanel.actions.editLyric')}
                     onPress={editLyric}
+                />
+                <PanelRow
+                    icon="audio-lines"
+                    label="听相似歌曲"
+                    onPress={playSimilarRadio}
                 />
                 <PanelRow
                     icon="list-end"

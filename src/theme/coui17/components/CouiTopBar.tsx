@@ -2,20 +2,20 @@
  * COUI 17 顶栏组件
  * 支持大标题呼吸态与二级紧凑折叠态，严格对齐 TopAppBarDefaults 32dp 与 18dp 字体规范
  */
-import { type ReactNode } from 'react';
+import { type ReactNode, type RefObject } from 'react';
 import {
-    Pressable,
     StyleSheet,
     Text,
     View,
     type StyleProp,
+    type ViewInstance,
     type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Icon } from '@/components/ui/Icon';
-
 import { useCouiTheme } from '../CouiProvider';
+
+import { CouiCircleButton } from './CouiCircleButton';
 
 import type { IconName } from '@/components/ui/icons.generated';
 
@@ -34,11 +34,13 @@ export interface CouiTopBarProps {
     onLeadingPress?: () => void;
     actions?: readonly CouiTopBarAction[];
     trailing?: ReactNode;
+    bottomContent?: ReactNode;
+    blurTarget?: RefObject<ViewInstance | null>;
     includeStatusBarInset?: boolean;
     style?: StyleProp<ViewStyle>;
 }
 
-/** ColorOS 17 呼吸感大标题顶栏与二级紧凑顶栏 */
+/** ColorOS 17 / COBO 呼吸感大标题顶栏与二级紧凑顶栏 */
 export function CouiTopBar({
     title,
     variant = 'large',
@@ -47,6 +49,8 @@ export function CouiTopBar({
     onLeadingPress,
     actions,
     trailing,
+    bottomContent,
+    blurTarget,
     includeStatusBarInset = true,
     style,
 }: CouiTopBarProps) {
@@ -78,19 +82,13 @@ export function CouiTopBar({
                 >
                     <View style={styles.compactLeft}>
                         {leadingIcon && onLeadingPress ? (
-                            <Pressable
-                                onPress={onLeadingPress}
-                                accessibilityRole="button"
+                            <CouiCircleButton
+                                icon={leadingIcon}
+                                size={dimens.topBarActionButtonSize}
+                                blurTarget={blurTarget}
                                 accessibilityLabel={leadingLabel ?? title}
-                                hitSlop={8}
-                                style={styles.compactBackBtn}
-                            >
-                                <Icon
-                                    name={leadingIcon}
-                                    size="lg"
-                                    color="text"
-                                />
-                            </Pressable>
+                                onPress={onLeadingPress}
+                            />
                         ) : null}
                         <Text
                             numberOfLines={1}
@@ -106,20 +104,14 @@ export function CouiTopBar({
                     <View style={styles.actionsRow}>
                         {trailing}
                         {actions?.map(action => (
-                            <Pressable
+                            <CouiCircleButton
                                 key={action.key}
-                                onPress={action.onPress}
-                                accessibilityRole="button"
+                                icon={action.icon}
+                                size={dimens.topBarActionButtonSize}
+                                blurTarget={blurTarget}
                                 accessibilityLabel={action.accessibilityLabel}
-                                hitSlop={6}
-                                style={styles.compactActionBtn}
-                            >
-                                <Icon
-                                    name={action.icon}
-                                    size="md"
-                                    color="text"
-                                />
-                            </Pressable>
+                                onPress={action.onPress}
+                            />
                         ))}
                     </View>
                 </View>
@@ -132,7 +124,7 @@ export function CouiTopBar({
             style={[
                 styles.largeRoot,
                 {
-                    paddingTop: topPadding + 10,
+                    paddingTop: topPadding + 8,
                     paddingHorizontal: dimens.pageHorizontalPadding,
                     backgroundColor: colors.surface,
                 },
@@ -142,27 +134,21 @@ export function CouiTopBar({
             <View style={styles.largeRow}>
                 <View style={styles.largeLeft}>
                     {leadingIcon && onLeadingPress ? (
-                        <Pressable
-                            onPress={onLeadingPress}
-                            accessibilityRole="button"
+                        <CouiCircleButton
+                            icon={leadingIcon}
+                            size={dimens.topBarActionButtonSize}
+                            blurTarget={blurTarget}
                             accessibilityLabel={leadingLabel ?? title}
-                            style={[
-                                styles.circleBtn,
-                                {
-                                    width: dimens.topBarActionButtonSize,
-                                    height: dimens.topBarActionButtonSize,
-                                    borderRadius:
-                                        dimens.topBarActionButtonSize / 2,
-                                    backgroundColor: colors.surfaceContainer,
-                                },
-                            ]}
-                        >
-                            <Icon name={leadingIcon} size="md" color="text" />
-                        </Pressable>
+                            onPress={onLeadingPress}
+                        />
                     ) : null}
                     <Text
                         numberOfLines={1}
-                        style={[typography.title1, { color: colors.onSurface }]}
+                        style={[
+                            typography.title2,
+                            styles.largeTitle,
+                            { color: colors.onSurface },
+                        ]}
                     >
                         {title}
                     </Text>
@@ -170,42 +156,41 @@ export function CouiTopBar({
                 <View style={styles.actionsRow}>
                     {trailing}
                     {actions?.map(action => (
-                        <Pressable
+                        <CouiCircleButton
                             key={action.key}
-                            onPress={action.onPress}
-                            accessibilityRole="button"
+                            icon={action.icon}
+                            size={dimens.topBarActionButtonSize}
+                            blurTarget={blurTarget}
                             accessibilityLabel={action.accessibilityLabel}
-                            style={({ pressed }) => [
-                                styles.circleBtn,
-                                {
-                                    width: dimens.topBarActionButtonSize,
-                                    height: dimens.topBarActionButtonSize,
-                                    borderRadius:
-                                        dimens.topBarActionButtonSize / 2,
-                                    backgroundColor: pressed
-                                        ? colors.surfaceContainerHigh
-                                        : colors.surfaceContainer,
-                                },
-                            ]}
-                        >
-                            <Icon name={action.icon} size="md" color="text" />
-                        </Pressable>
+                            onPress={action.onPress}
+                        />
                     ))}
                 </View>
             </View>
+            {bottomContent ? (
+                <View style={styles.bottomSlot}>{bottomContent}</View>
+            ) : null}
         </View>
     );
 }
 
 const styles = StyleSheet.create({
     largeRoot: {
-        paddingBottom: 12,
+        paddingBottom: 10,
     },
     largeRow: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 12,
+        minHeight: 44,
+    },
+    largeTitle: {
+        letterSpacing: -0.3,
+    },
+    bottomSlot: {
+        marginTop: 8,
+        alignItems: 'center',
     },
     largeLeft: {
         flexDirection: 'row',

@@ -1,16 +1,30 @@
 /**
- * 首页（COUI 17 视觉移植版）
- * ColorOS 17 呼吸感大标题顶栏 + 搜索胶囊 + 超椭圆快捷宫格 + 分段歌单列表 + 底部双层毛玻璃悬浮胶囊
+ * 首页主壳（COBO / BiliCO 深度 COUI 17 版）
+ * 单层真 BlurTargetView + 常驻三标签 MainShell（音乐 / 发现 / 我的）+
+ * 顶部大标题与居中悬浮分段胶囊 + 底部三段分离式液态玻璃 Dock（左播放球 + 中三标签胶囊 + 右+按钮）
  */
-import { DrawerActions, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { FlashList } from '@shopify/flash-list';
-import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { BlurTargetView } from 'expo-blur';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+    StyleSheet,
+    useWindowDimensions,
+    View,
+    type ViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Screen } from '@/components/layout/Screen';
 import { showToast } from '@/components/overlay';
 import { ContentUnavailable } from '@/components/ui/ContentUnavailable';
+import { MediaCover } from '@/components/ui/MediaCover';
+import {
+    PlaybackState,
+    player,
+    useCurrentMusic,
+    usePlaybackState,
+} from '@/core/player';
 import {
     LOCAL_PLAYLIST_TITLE_MAX_LENGTH,
     playlist,
@@ -22,23 +36,32 @@ import { isCompactHeight } from '@/hooks/useCompactHeight';
 import { useT } from '@/i18n';
 import { stash } from '@/infra/stash';
 import {
+    CouiCircleButton,
     CouiFloatingNav,
+    CouiSegmented,
     CouiTopBar,
     useCouiTheme,
     type CouiFloatingNavItem,
 } from '@/theme/coui17';
 import { mediaKey } from '@/utils/media';
+import { HomeDiscoverPane } from '@/widgets/HomeDiscoverPane';
+import { HomeMePane } from '@/widgets/HomeMePane';
 import { LocalPlaylistRow } from '@/widgets/LocalPlaylistRow';
 import { MediaRow } from '@/widgets/MediaRow';
 import { MusicBar } from '@/widgets/MusicBar';
+import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
+import { promptImportMediaFromPlugins } from '@/widgets/overlays/importMedia';
+import { showPlayQueuePanel } from '@/widgets/overlays/PlayQueuePanel';
 import { showTextPromptPanel } from '@/widgets/overlays/TextPromptPanel';
 
+import { HistoryEntryCard } from './components/HistoryEntryCard';
 import { HomeBottomInset } from './components/HomeBottomInset';
 import { HomeEntries } from './components/HomeEntries';
-import { PlaylistTabs, type PlaylistTab } from './components/PlaylistTabs';
-import { SearchEntry } from './components/SearchEntry';
+import { type PlaylistTab } from './components/PlaylistTabs';
 
 import type { LocalPlaylist, StarredPlaylist } from '@/core/playlist';
+
+type MainTabKey = 'music' | 'discover' | 'me';
 
 type PlaylistRowItem =
     | {
@@ -54,22 +77,29 @@ type PlaylistRowItem =
           onPress: () => void;
       };
 
-/** ColorOS 17 风格主页面 */
+/** ColorOS 17 / COBO 常驻三标签主页 */
 export default function HomeScreen() {
     const t = useT();
     const navigation = useNavigation();
     const insets = useSafeAreaInsets();
     const { colors, dimens, isDark } = useCouiTheme();
-    const [tab, setTab] = useState<PlaylistTab>('local');
+
+    const [activeTab, setActiveTab] = useState<MainTabKey>('music');
+    const [playlistTab, setPlaylistTab] = useState<PlaylistTab>('local');
     const local = useLocalPlaylists();
     const starred = useStarredPlaylists();
+    const current = useCurrentMusic();
+    const playbackState = usePlaybackState();
     const { width, height } = useWindowDimensions();
+
+    // 同级兄弟节点间引用，供底部悬浮栏与圆形按钮对滚动内容实施真实原生高斯模糊采样
+    const contentBlurTarget = useRef<ViewInstance | null>(null);
 
     const constrain =
         width > layout.listContentMaxWidth && !isCompactHeight(height);
 
     const rows: PlaylistRowItem[] =
-        tab === 'local'
+        playlistTab === 'local'
             ? local.map(p => ({
                   kind: 'local' as const,
                   key: p.id,
@@ -170,7 +200,8 @@ export default function HomeScreen() {
                     const id = await playlist.createLocalPlaylist({
                         title: name.trim(),
                     });
-                    setTab('local');
+                    setPlaylistTab('local');
+                    setActiveTab('music');
                     return { ok: true, result: id };
                 } catch {
                     showToast(t('feedback.operationFailed'), { type: 'error' });
@@ -180,102 +211,257 @@ export default function HomeScreen() {
         });
     }, [t]);
 
+    const openQuickPlusMenu = useCallback(() => {
+        showActionSheetPanel({
+            title: '快捷创建与导入',
+            items: [
+                {
+                    icon: 'folder-plus',
+                    label: t('home.playlists.createPlaylist'),
+                    onPress: createPlaylist,
+                },
+                {
+                    icon: 'list-checks',
+                    label: t('home.playlists.batchManage'),
+                    onPress: () =>
+                        navigation.navigate('PlaylistEditor', {
+                            tab: playlistTab,
+                        }),
+                },
+                {
+                    icon: 'import',
+                    label: t('importMedia.music'),
+                    separatorBefore: true,
+                    onPress: () => promptImportMediaFromPlugins('music'),
+                },
+                {
+                    icon: 'import',
+                    label: t('importMedia.playlist'),
+                    onPress: () => promptImportMediaFromPlugins('playlist'),
+                },
+            ],
+        });
+    }, [createPlaylist, navigation, playlistTab, t]);
+
+    const openPlaybackOrbMenu = useCallback(() => {
+        const isPlayingNow = playbackState === PlaybackState.Playing;
+        showActionSheetPanel({
+            title: current?.title || '播放控制',
+            items: [
+                {
+                    icon: isPlayingNow ? 'pause' : 'play',
+                    label: isPlayingNow ? '暂停播放' : '继续播放',
+                    onPress: () => {
+                        if (isPlayingNow) {
+                            player.pause().catch(() => {});
+                        } else {
+                            player.play().catch(() => {});
+                        }
+                    },
+                },
+                {
+                    icon: 'skip-forward',
+                    label: '下一首',
+                    onPress: () => {
+                        player.skipToNext().catch(() => {});
+                    },
+                },
+                {
+                    icon: 'list-music',
+                    label: '打开播放队列',
+                    separatorBefore: true,
+                    onPress: () => showPlayQueuePanel(),
+                },
+            ],
+        });
+    }, [current?.title, playbackState]);
+
     const navItems = useMemo<readonly CouiFloatingNavItem[]>(
         () => [
-            {
-                key: 'home',
-                label: '音乐',
-                icon: 'house',
-                onPress: () => undefined,
-            },
             {
                 key: 'discover',
                 label: '发现',
                 icon: 'flame',
-                onPress: () => navigation.navigate('RecommendPlaylists'),
+                onPress: () => setActiveTab('discover'),
             },
             {
-                key: 'library',
-                label: '曲库',
-                icon: 'database',
-                onPress: () => navigation.navigate('Settings'),
+                key: 'music',
+                label: '音乐',
+                icon: 'house',
+                onPress: () => setActiveTab('music'),
+            },
+            {
+                key: 'me',
+                label: '我的',
+                icon: 'user-round',
+                onPress: () => setActiveTab('me'),
             },
         ],
-        [navigation],
-    );
-
-    const tabs = (
-        <PlaylistTabs tab={tab} onTab={setTab} onCreate={createPlaylist} />
+        [],
     );
 
     const navBottom = Math.max(insets.bottom, 10) + 6;
     const miniPlayerLift = navBottom + dimens.floatingNavHeight + 10;
+    const discoverAndMeBottomPad = miniPlayerLift + (current ? 64 : 12);
+
+    const topBarTitle =
+        activeTab === 'music'
+            ? 'MusicFree'
+            : activeTab === 'discover'
+            ? '发现'
+            : '我的';
+
+    const topBarActions = useMemo(
+        () =>
+            activeTab === 'me'
+                ? [
+                      {
+                          key: 'settings',
+                          icon: 'settings' as const,
+                          accessibilityLabel: t('settings.title'),
+                          onPress: () => navigation.navigate('Settings'),
+                      },
+                  ]
+                : [
+                      {
+                          key: 'search',
+                          icon: 'search' as const,
+                          accessibilityLabel: t('common.search'),
+                          onPress: () => navigation.navigate('SearchPage'),
+                      },
+                  ],
+        [activeTab, navigation, t],
+    );
+
+    // 参考 BiliCO PlaybackOrb：有当前曲目时底栏左圆钮化身圆形封面播放球
+    const leftAccessory = current ? (
+        <CouiCircleButton
+            size={dimens.floatingNavHeight}
+            blurTarget={contentBlurTarget}
+            accessibilityLabel={t('musicBar.a11y.openPlayer')}
+            onPress={() => navigation.navigate('MusicDetail')}
+            onLongPress={openPlaybackOrbMenu}
+        >
+            <MediaCover
+                source={current.artwork}
+                fallbackIcon="disc-3"
+                size={42}
+                radius={21}
+            />
+        </CouiCircleButton>
+    ) : (
+        <CouiCircleButton
+            icon="history"
+            size={dimens.floatingNavHeight}
+            iconSize="md"
+            blurTarget={contentBlurTarget}
+            accessibilityLabel={t('history.title')}
+            onPress={() => navigation.navigate('History')}
+        />
+    );
+
+    const rightAccessory = (
+        <CouiCircleButton
+            icon="plus"
+            size={dimens.floatingNavHeight}
+            iconSize="md"
+            blurTarget={contentBlurTarget}
+            accessibilityLabel="快捷创建与导入"
+            onPress={openQuickPlusMenu}
+        />
+    );
 
     return (
         <Screen edges={[]}>
-            <CouiTopBar
-                title="音乐"
-                variant="large"
-                leadingIcon="menu"
-                leadingLabel={t('home.a11y.openDrawer')}
-                onLeadingPress={() =>
-                    navigation.dispatch(DrawerActions.openDrawer())
-                }
-                actions={[
-                    {
-                        key: 'search',
-                        icon: 'search',
-                        accessibilityLabel: t('common.search'),
-                        onPress: () => navigation.navigate('SearchPage'),
-                    },
-                    {
-                        key: 'settings',
-                        icon: 'settings',
-                        accessibilityLabel: t('settings.title'),
-                        onPress: () => navigation.navigate('Settings'),
-                    },
+            {/* 被采集模糊的页面主体，必须与底部玻璃栏保持同级兄弟关系 */}
+            <BlurTargetView
+                ref={contentBlurTarget}
+                style={[
+                    styles.blurTargetRoot,
+                    { backgroundColor: colors.surface },
                 ]}
-            />
-            <View style={styles.list}>
-                <FlashList
-                    data={rows}
-                    keyExtractor={row => row.key}
-                    getItemType={row => row.kind}
-                    renderItem={renderItem}
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={styles.content}
-                    ListHeaderComponent={
-                        <View style={styles.header}>
-                            <SearchEntry
-                                onPress={() =>
-                                    navigation.navigate('SearchPage')
-                                }
-                            />
-                            <HomeEntries />
-                            {constrain ? (
-                                <View style={styles.constrained}>{tabs}</View>
-                            ) : (
-                                tabs
-                            )}
-                        </View>
+            >
+                <CouiTopBar
+                    title={topBarTitle}
+                    variant="large"
+                    blurTarget={contentBlurTarget}
+                    actions={topBarActions}
+                    bottomContent={
+                        activeTab === 'music' ? (
+                            <View style={styles.musicSegWrap}>
+                                <CouiSegmented<PlaylistTab>
+                                    compact
+                                    value={playlistTab}
+                                    onChange={setPlaylistTab}
+                                    options={[
+                                        {
+                                            value: 'local',
+                                            label: t('home.playlists.local'),
+                                        },
+                                        {
+                                            value: 'starred',
+                                            label: t('home.playlists.starred'),
+                                        },
+                                    ]}
+                                />
+                            </View>
+                        ) : undefined
                     }
-                    ListEmptyComponent={
-                        <ContentUnavailable
-                            icon="list-music"
-                            title={t('home.playlists.empty')}
-                            style={styles.empty}
-                        />
-                    }
-                    ListFooterComponent={<HomeBottomInset />}
                 />
-            </View>
+
+                {activeTab === 'music' ? (
+                    <FlashList
+                        data={rows}
+                        keyExtractor={row => row.key}
+                        getItemType={row => row.kind}
+                        renderItem={renderItem}
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={styles.content}
+                        ListHeaderComponent={
+                            <View style={styles.header}>
+                                <HistoryEntryCard />
+                                <HomeEntries />
+                            </View>
+                        }
+                        ListEmptyComponent={
+                            <ContentUnavailable
+                                icon="list-music"
+                                title={t('home.playlists.empty')}
+                                style={styles.empty}
+                            />
+                        }
+                        ListFooterComponent={<HomeBottomInset />}
+                    />
+                ) : activeTab === 'discover' ? (
+                    <HomeDiscoverPane
+                        topContentPad={4}
+                        bottomPad={discoverAndMeBottomPad}
+                    />
+                ) : (
+                    <HomeMePane
+                        topContentPad={4}
+                        bottomPad={discoverAndMeBottomPad}
+                    />
+                )}
+            </BlurTargetView>
+
+            {/* 底部双层液态玻璃悬浮区：上层 54dp 迷你播放胶囊 + 下层 COBO 三段分离式 Dock */}
             <View pointerEvents="box-none" style={styles.floatingDock}>
-                <MusicBar floatingOffset={miniPlayerLift} />
+                <MusicBar
+                    floatingOffset={miniPlayerLift}
+                    blurTarget={contentBlurTarget}
+                />
                 <View
                     pointerEvents="box-none"
                     style={[styles.floatingNavWrap, { bottom: navBottom }]}
                 >
-                    <CouiFloatingNav items={navItems} activeKey="home" />
+                    <CouiFloatingNav
+                        items={navItems}
+                        activeKey={activeTab}
+                        blurTarget={contentBlurTarget}
+                        startAccessory={leftAccessory}
+                        endAccessory={rightAccessory}
+                    />
                 </View>
             </View>
         </Screen>
@@ -283,16 +469,19 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-    list: {
+    blurTargetRoot: {
         flex: 1,
     },
+    musicSegWrap: {
+        width: 224,
+    },
     content: {
-        paddingTop: 4,
+        paddingTop: 6,
         paddingBottom: space.md,
     },
     header: {
-        gap: 16,
-        paddingBottom: 10,
+        gap: 14,
+        paddingBottom: 14,
     },
     constrained: {
         width: '100%',
@@ -318,7 +507,7 @@ const styles = StyleSheet.create({
     },
     floatingNavWrap: {
         position: 'absolute',
-        left: 16,
-        right: 16,
+        left: 14,
+        right: 14,
     },
 });

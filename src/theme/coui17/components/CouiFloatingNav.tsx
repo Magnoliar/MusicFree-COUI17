@@ -1,14 +1,16 @@
 /**
- * COUI 17 底部悬浮毛玻璃胶囊导航栏
- * 对齐上游 BottomFloatingNavigationBarDefaults：56dp 高度，28dp 胶囊圆角，25px 玻璃模糊与按压回弹
+ * COUI 17 底部三段分离式悬浮液态玻璃胶囊导航栏
+ * 1:1 对齐 COBO Shell.kt / BottomFloatingAccessoryNavigationBar：
+ * 左侧 56dp 独立玻璃圆钮 + 中央 56dp 悬浮玻璃三标签胶囊 + 右侧 56dp 独立玻璃圆钮
  */
-import { BlurView } from 'expo-blur';
+import { type ReactNode, type RefObject } from 'react';
 import {
     Pressable,
     StyleSheet,
     Text,
     View,
     type StyleProp,
+    type ViewInstance,
     type ViewStyle,
 } from 'react-native';
 import Animated, {
@@ -22,6 +24,8 @@ import { Icon } from '@/components/ui/Icon';
 import { useCouiTheme } from '../CouiProvider';
 import { COUI_PRESS_SPRING, COUI_RELEASE_SPRING } from '../motion';
 
+import { CouiGlassSurface } from './CouiGlassSurface';
+
 import type { IconName } from '@/components/ui/icons.generated';
 
 export interface CouiFloatingNavItem {
@@ -29,11 +33,15 @@ export interface CouiFloatingNavItem {
     label: string;
     icon: IconName;
     onPress: () => void;
+    onLongPress?: () => void;
 }
 
 export interface CouiFloatingNavProps {
     items: readonly CouiFloatingNavItem[];
     activeKey: string;
+    blurTarget?: RefObject<ViewInstance | null>;
+    startAccessory?: ReactNode;
+    endAccessory?: ReactNode;
     style?: StyleProp<ViewStyle>;
 }
 
@@ -44,15 +52,22 @@ function FloatingNavCell({
     item: CouiFloatingNavItem;
     active: boolean;
 }) {
-    const { colors, dimens, typography } = useCouiTheme();
+    const { colors, dimens, isDark } = useCouiTheme();
     const scale = useSharedValue(1);
     const animStyle = useAnimatedStyle(() => ({
         transform: [{ scale: scale.value }],
     }));
 
+    // 对齐 COBO 选中态视觉：高对比实体色 + 微弱高亮胶囊衬底，非选中退为次级灰度
+    const contentColor = active ? colors.onSurface : colors.labelPrimaryVariant;
+    const activePillBg = isDark
+        ? 'rgba(255, 255, 255, 0.13)'
+        : 'rgba(0, 0, 0, 0.055)';
+
     return (
         <Pressable
             onPress={item.onPress}
+            onLongPress={item.onLongPress}
             onPressIn={() => {
                 scale.value = withSpring(0.91, COUI_PRESS_SPRING);
             }}
@@ -70,23 +85,26 @@ function FloatingNavCell({
                     {
                         height: dimens.floatingNavItemHeight,
                         maxWidth: dimens.floatingNavItemMaxWidth,
+                        borderRadius: dimens.floatingNavItemHeight / 2,
+                        backgroundColor: active ? activePillBg : 'transparent',
                     },
                     animStyle,
                 ]}
             >
                 <Icon
                     name={item.icon}
-                    size="md"
-                    color={active ? 'primary' : 'textSecondary'}
+                    size={21}
+                    color={
+                        active ? colors.onSurface : colors.labelPrimaryVariant
+                    }
                 />
                 <Text
                     numberOfLines={1}
                     style={[
-                        typography.navLabel,
+                        styles.navLabel,
                         {
-                            color: active
-                                ? colors.primary
-                                : colors.labelPrimaryVariant,
+                            color: contentColor,
+                            fontWeight: active ? '600' : '500',
                         },
                     ]}
                 >
@@ -97,73 +115,86 @@ function FloatingNavCell({
     );
 }
 
-/** ColorOS 17 底部悬浮毛玻璃胶囊导航栏 */
+/** ColorOS 17 / COBO 三段分离式悬浮毛玻璃胶囊导航栏 */
 export function CouiFloatingNav({
     items,
     activeKey,
+    blurTarget,
+    startAccessory,
+    endAccessory,
     style,
 }: CouiFloatingNavProps) {
-    const { colors, dimens, isDark } = useCouiTheme();
+    const { dimens } = useCouiTheme();
+    const hasAccessories = Boolean(startAccessory || endAccessory);
 
     return (
         <View
+            pointerEvents="box-none"
             style={[
-                styles.shadowWrap,
-                {
-                    height: dimens.floatingNavHeight,
-                    borderRadius: dimens.floatingNavRadius,
-                    shadowOpacity: isDark ? 0.45 : 0.1,
-                },
+                styles.dockRow,
+                hasAccessories ? styles.dockRowSplit : null,
                 style,
             ]}
         >
-            <View
+            {startAccessory ? (
+                <View style={styles.accessorySlot}>{startAccessory}</View>
+            ) : null}
+
+            <CouiGlassSurface
+                blurTarget={blurTarget}
+                borderRadius={dimens.floatingNavRadius}
                 style={[
-                    styles.clip,
-                    {
-                        borderRadius: dimens.floatingNavRadius,
-                        borderColor: colors.glassBorder,
-                        backgroundColor: colors.glassFill,
-                    },
+                    styles.pillOuter,
+                    { height: dimens.floatingNavHeight },
+                    hasAccessories ? styles.pillCenterSplit : styles.pillFull,
                 ]}
+                contentStyle={styles.pillRow}
             >
-                <BlurView
-                    intensity={isDark ? 42 : 52}
-                    tint={isDark ? 'dark' : 'light'}
-                    style={StyleSheet.absoluteFill}
-                />
-                <View style={styles.row}>
-                    {items.map(item => (
-                        <FloatingNavCell
-                            key={item.key}
-                            item={item}
-                            active={item.key === activeKey}
-                        />
-                    ))}
-                </View>
-            </View>
+                {items.map(item => (
+                    <FloatingNavCell
+                        key={item.key}
+                        item={item}
+                        active={item.key === activeKey}
+                    />
+                ))}
+            </CouiGlassSurface>
+
+            {endAccessory ? (
+                <View style={styles.accessorySlot}>{endAccessory}</View>
+            ) : null}
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    shadowWrap: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 10 },
-        shadowRadius: 24,
-        elevation: 8,
+    dockRow: {
+        width: '100%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
-    clip: {
+    dockRowSplit: {
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    accessorySlot: {
+        flexShrink: 0,
+    },
+    pillOuter: {
         flex: 1,
-        overflow: 'hidden',
-        borderWidth: 1,
     },
-    row: {
+    pillCenterSplit: {
+        maxWidth: 232,
+    },
+    pillFull: {
+        maxWidth: 320,
+    },
+    pillRow: {
         flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-around',
-        paddingHorizontal: 12,
+        paddingHorizontal: 6,
     },
     cellTouch: {
         flex: 1,
@@ -175,5 +206,9 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 2,
+    },
+    navLabel: {
+        fontSize: 10.5,
+        lineHeight: 13,
     },
 });

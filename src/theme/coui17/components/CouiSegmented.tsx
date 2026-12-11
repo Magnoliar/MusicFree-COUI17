@@ -80,6 +80,11 @@ export function CouiSegmented<T extends string>({
         }
     };
 
+    const containerBg = isDark
+        ? 'rgba(255, 255, 255, 0.11)'
+        : 'rgba(0, 0, 0, 0.065)';
+    const indicatorBg = isDark ? 'rgba(255, 255, 255, 0.22)' : '#FFFFFF';
+
     return (
         <View
             onLayout={handleLayout}
@@ -90,7 +95,7 @@ export function CouiSegmented<T extends string>({
                     height,
                     borderRadius: height / 2,
                     padding: pad,
-                    backgroundColor: colors.segmentedContainer,
+                    backgroundColor: containerBg,
                 },
                 style,
             ]}
@@ -106,8 +111,10 @@ export function CouiSegmented<T extends string>({
                             borderRadius: (height - pad * 2) / 2,
                             left: pad,
                             top: pad,
-                            backgroundColor: colors.segmentedIndicator,
-                            shadowOpacity: isDark ? 0.25 : 0.08,
+                            backgroundColor: indicatorBg,
+                            boxShadow: isDark
+                                ? '0 2px 8px rgba(0, 0, 0, 0.36)'
+                                : '0 2px 8px rgba(0, 0, 0, 0.08)',
                         },
                         indicatorStyle,
                     ]}

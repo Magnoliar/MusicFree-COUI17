@@ -262,8 +262,8 @@ describe('背景图层', () => {
                 }),
             ]),
         );
-        // 幕布 #fafafa 以 50% 压在纯黑壁纸上：sRGB 逐通道取中点
-        expect(store.get(substrateColorAtom)).toBe('#7d7d7d');
+        // 幕布以 50% 压在纯黑壁纸上：sRGB 逐通道取中点（#f0f1f2 -> #787979）
+        expect(store.get(substrateColorAtom)).toBe('#787979');
     });
 });
 

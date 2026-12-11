@@ -107,9 +107,10 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
     content: {
+        paddingTop: space.sm,
         paddingBottom: space.xl,
         // 分区之间留白：标题要离上一分区的末行足够远，才读得出「新的一组」
-        gap: space.lg,
+        gap: space.md,
         // 手机横屏沿用旧的 640 限宽居中；平板由 useContentColumn 覆盖为 reading 列
         width: '100%',
         maxWidth: layout.listContentMaxWidth,

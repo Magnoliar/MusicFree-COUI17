@@ -27,7 +27,6 @@ import {
     easing,
     elevation,
     layout,
-    radius,
     space,
     useColors,
     zIndex,
@@ -277,6 +276,16 @@ export const Panel = memo(function PanelShell({
                     ]}
                 >
                     <OverlayStatusProvider value={status}>
+                        {!landscape ? (
+                            <View style={styles.dragHandleWrap}>
+                                <View
+                                    style={[
+                                        styles.dragHandle,
+                                        { backgroundColor: colors.border },
+                                    ]}
+                                />
+                            </View>
+                        ) : null}
                         <Component
                             payload={instance.payload}
                             close={instance.close}
@@ -321,22 +330,32 @@ const styles = StyleSheet.create({
     sheetBottom: {
         width: '100%',
         maxHeight: '80%',
-        borderTopLeftRadius: radius.xl,
-        borderTopRightRadius: radius.xl,
+        borderTopLeftRadius: 28,
+        borderTopRightRadius: 28,
     },
     sheetBottomNarrow: {
         width: '100%',
         maxWidth: layout.panelMaxWidth,
         alignSelf: 'center',
         maxHeight: '80%',
-        borderTopLeftRadius: radius.xl,
-        borderTopRightRadius: radius.xl,
+        borderTopLeftRadius: 28,
+        borderTopRightRadius: 28,
     },
     sheetRight: {
         height: '100%',
         width: '100%',
         maxWidth: layout.panelSideWidth,
-        borderTopLeftRadius: radius.xl,
-        borderBottomLeftRadius: radius.xl,
+        borderTopLeftRadius: 28,
+        borderBottomLeftRadius: 28,
+    },
+    dragHandleWrap: {
+        alignItems: 'center',
+        paddingBottom: 10,
+        marginTop: -6,
+    },
+    dragHandle: {
+        width: 36,
+        height: 4,
+        borderRadius: 2,
     },
 });

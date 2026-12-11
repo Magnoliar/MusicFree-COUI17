@@ -8,6 +8,14 @@ export {
 } from './CouiBadge';
 export { CouiCard, type CouiCardProps, type CouiCardVariant } from './CouiCard';
 export {
+    CouiCircleButton,
+    type CouiCircleButtonProps,
+} from './CouiCircleButton';
+export {
+    CouiGlassSurface,
+    type CouiGlassSurfaceProps,
+} from './CouiGlassSurface';
+export {
     CouiFloatingNav,
     type CouiFloatingNavItem,
     type CouiFloatingNavProps,

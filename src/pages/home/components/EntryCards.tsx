@@ -156,6 +156,7 @@ const styles = StyleSheet.create({
     gridCompact: GRID_BASE,
     card: {
         height: CARD_HEIGHT,
+        borderRadius: 20,
         paddingHorizontal: 15,
         paddingVertical: 13,
         justifyContent: 'space-between',

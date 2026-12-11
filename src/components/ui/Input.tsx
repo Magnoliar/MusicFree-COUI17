@@ -17,7 +17,6 @@ import Animated, {
 
 import { usePressAnimation } from '@/components/hooks/usePressAnimation';
 import {
-    borderWidth,
     duration,
     easing,
     fontSize,
@@ -25,7 +24,6 @@ import {
     lineHeightMultiplier,
     opacity,
     pressScale,
-    radius,
     space,
     useColors,
 } from '@/design';
@@ -97,13 +95,14 @@ export function Input({
 }: InputProps) {
     const colors = useColors();
     const t = useT();
-    // 聚焦进度 0→1 驱动 borderColor（border→primary），宽度恒 1px、不动布局
     const focus = useSharedValue(0);
+    const isDark = colors.background === '#000000';
+    const idleBorder = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)';
     const animatedBorder = useAnimatedStyle(() => ({
         borderColor: interpolateColor(
             focus.value,
             [0, 1],
-            [colors.border, colors.primary],
+            [idleBorder, colors.primary],
         ),
     }));
     const clearPress = usePressAnimation(pressScale.compact);
@@ -141,15 +140,13 @@ export function Input({
     const inputMinHeight = multiline ? minRows * rowHeight : undefined;
     const inputMaxHeight =
         multiline && maxRows != null ? maxRows * rowHeight : undefined;
-    // 动态样式（主题底色 + disabled opacity）：运行时值抽变量，非 inline 字面量
     const dynamicStyle = {
-        backgroundColor: colors.surfaceVariant,
+        backgroundColor: isDark ? colors.surfaceVariant : colors.surface,
         opacity: disabled ? opacity.disabled : 1,
     };
-    // 单行高度按 size 档取 minHeight；multiline 走行数、不设 minHeight
     const sizeStyle = multiline
-        ? null
-        : { minHeight: layout.controlHeight[size] };
+        ? styles.boxMultiline
+        : { minHeight: layout.controlHeight[size], borderRadius: 22 };
 
     return (
         <Animated.View
@@ -229,8 +226,11 @@ const styles = StyleSheet.create({
         paddingHorizontal: space.lg,
     },
     box: {
-        borderRadius: radius.md,
-        borderWidth: borderWidth.hairline,
+        borderRadius: 22,
+        borderWidth: 1,
+    },
+    boxMultiline: {
+        borderRadius: 18,
     },
     containerSingle: {
         alignItems: 'center',
