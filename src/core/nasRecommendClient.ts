@@ -89,6 +89,8 @@ export interface RecommendConfigDto {
 
 const REQUEST_TIMEOUT_MS = 45_000;
 
+let lastActiveEndpoint: { url: string; token: string } | null = null;
+
 function readNasEndpoints() {
     return {
         lanUrl: config.get('nas.lanUrl') ?? 'http://192.168.50.36:3105',
@@ -100,6 +102,66 @@ function readNasEndpoints() {
             (config.get('nas.navidromePlatform') ?? 'Navidrome').trim() ||
             'Navidrome',
     };
+}
+
+function getActiveEndpointSync(): { url: string; token: string } {
+    const cfg = readNasEndpoints();
+    if (lastActiveEndpoint) {
+        return {
+            url: lastActiveEndpoint.url,
+            token: cfg.token || lastActiveEndpoint.token,
+        };
+    }
+    const url =
+        normalizeEndpointUrl(cfg.lanUrl) ??
+        normalizeEndpointUrl(cfg.wanUrl) ??
+        normalizeEndpointUrl(cfg.wanFallbackUrl) ??
+        '';
+    return { url, token: cfg.token };
+}
+
+/** 将 NAS 相对媒体路径拼接为带有效端点与令牌的完整 URL */
+export function resolveIntakeAssetUrl(
+    rawPath?: string,
+    endpoint = getActiveEndpointSync(),
+): string {
+    const text = (rawPath ?? '').trim();
+    if (!text) {
+        return '';
+    }
+    if (/^https?:\/\//i.test(text)) {
+        return text;
+    }
+    if (!endpoint.url) {
+        return text;
+    }
+    const joined = text.startsWith('/')
+        ? `${endpoint.url}${text}`
+        : `${endpoint.url}/${text}`;
+    if (!endpoint.token || /[?&]token=/.test(joined)) {
+        return joined;
+    }
+    const sep = joined.includes('?') ? '&' : '?';
+    return `${joined}${sep}token=${encodeURIComponent(endpoint.token)}`;
+}
+
+function hydrateTracksAssets(
+    tracks: readonly RecommendedTrack[],
+    endpoint: { url: string; token: string },
+): RecommendedTrack[] {
+    return tracks.map(track => {
+        const rawArt =
+            track.artwork ||
+            (track.playableSource === 'navidrome' && track.navidromeId
+                ? `/api/intake/cover/${encodeURIComponent(
+                      track.navidromeId,
+                  )}?size=500`
+                : '');
+        return {
+            ...track,
+            artwork: resolveIntakeAssetUrl(rawArt, endpoint),
+        };
+    });
 }
 
 async function resolveEndpoint(): Promise<{ url: string; token: string }> {
@@ -114,7 +176,9 @@ async function resolveEndpoint(): Promise<{ url: string; token: string }> {
         () => Date.now(),
     );
     if (probed) {
-        return { url: probed.endpoint.url, token: cfg.token };
+        const resolved = { url: probed.endpoint.url, token: cfg.token };
+        lastActiveEndpoint = resolved;
+        return resolved;
     }
     const fallback =
         normalizeEndpointUrl(cfg.wanUrl) ??
@@ -123,14 +187,17 @@ async function resolveEndpoint(): Promise<{ url: string; token: string }> {
     if (!fallback) {
         throw new Error('请先在设置中配置 NAS 服务地址');
     }
-    return { url: fallback, token: cfg.token };
+    const resolved = { url: fallback, token: cfg.token };
+    lastActiveEndpoint = resolved;
+    return resolved;
 }
 
 async function requestRecommendApi<T>(
     path: string,
     init: RequestInit = {},
-): Promise<T> {
-    const { url, token } = await resolveEndpoint();
+): Promise<{ data: T; endpoint: { url: string; token: string } }> {
+    const endpoint = await resolveEndpoint();
+    const { url, token } = endpoint;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -155,7 +222,7 @@ async function requestRecommendApi<T>(
                 data?.message || data?.error || `请求失败 HTTP ${resp.status}`,
             );
         }
-        return data;
+        return { data, endpoint };
     } finally {
         clearTimeout(timer);
     }
@@ -164,10 +231,15 @@ async function requestRecommendApi<T>(
 export async function fetchDailyRecommendations(
     forceRefresh = false,
 ): Promise<DailyRecommendResponse> {
-    return requestRecommendApi<DailyRecommendResponse>(
-        `/api/intake/recommend/daily${forceRefresh ? '?refresh=1' : ''}`,
-        { method: 'GET' },
-    );
+    const { data, endpoint } =
+        await requestRecommendApi<DailyRecommendResponse>(
+            `/api/intake/recommend/daily${forceRefresh ? '?refresh=1' : ''}`,
+            { method: 'GET' },
+        );
+    return {
+        ...data,
+        tracks: hydrateTracksAssets(data.tracks ?? [], endpoint),
+    };
 }
 
 export async function refreshDailyRecommendations(overrides: {
@@ -177,13 +249,18 @@ export async function refreshDailyRecommendations(overrides: {
     engineMode?: 'hybrid' | 'embeat' | 'llm';
     syncPlanB?: boolean;
 }): Promise<DailyRecommendResponse> {
-    return requestRecommendApi<DailyRecommendResponse>(
-        '/api/intake/recommend/refresh',
-        {
-            method: 'POST',
-            body: JSON.stringify(overrides),
-        },
-    );
+    const { data, endpoint } =
+        await requestRecommendApi<DailyRecommendResponse>(
+            '/api/intake/recommend/refresh',
+            {
+                method: 'POST',
+                body: JSON.stringify(overrides),
+            },
+        );
+    return {
+        ...data,
+        tracks: hydrateTracksAssets(data.tracks ?? [], endpoint),
+    };
 }
 
 export async function fetchSimilarRecommendations(seed: {
@@ -193,7 +270,7 @@ export async function fetchSimilarRecommendations(seed: {
     navidromeId?: string;
     limit?: number;
 }): Promise<{ ok: boolean; count: number; tracks: RecommendedTrack[] }> {
-    return requestRecommendApi<{
+    const { data, endpoint } = await requestRecommendApi<{
         ok: boolean;
         count: number;
         tracks: RecommendedTrack[];
@@ -201,47 +278,71 @@ export async function fetchSimilarRecommendations(seed: {
         method: 'POST',
         body: JSON.stringify(seed),
     });
+    return {
+        ...data,
+        tracks: hydrateTracksAssets(data.tracks ?? [], endpoint),
+    };
 }
 
 export async function fetchRecommendConfig(): Promise<RecommendConfigDto> {
-    const res = await requestRecommendApi<{
+    const { data } = await requestRecommendApi<{
         ok: boolean;
         config: RecommendConfigDto;
     }>('/api/intake/recommend/config', { method: 'GET' });
-    return res.config;
+    return data.config;
 }
 
 export async function updateRecommendConfig(
     patch: Partial<RecommendConfigDto>,
 ): Promise<RecommendConfigDto> {
-    const res = await requestRecommendApi<{
+    const { data } = await requestRecommendApi<{
         ok: boolean;
         config: RecommendConfigDto;
     }>('/api/intake/recommend/config', {
         method: 'POST',
         body: JSON.stringify(patch),
     });
-    return res.config;
+    return data.config;
 }
 
 /**
  * 将 NAS 推荐曲目映射为 MusicFree 可直接投喂给 player 的标准 MusicItem
- * 本地无损曲目直走增强版 Navidrome 插件；库外新歌携带原始插件与信息，支持跨源路由起播与红心回流
+ * 本地无损曲目优先走增强版 Navidrome 插件，同时内嵌 NAS 流式直出代理兜底地址确保零配置秒播
  */
 export function toPlayableMusicItem(track: RecommendedTrack): MusicItem {
     const { navidromePlatform } = readNasEndpoints();
+    const endpoint = getActiveEndpointSync();
     if (track.playableSource === 'navidrome' && track.navidromeId) {
+        const encodedId = encodeURIComponent(track.navidromeId);
+        const superUrl = resolveIntakeAssetUrl(
+            `/api/intake/stream/${encodedId}?quality=super`,
+            endpoint,
+        );
+        const highUrl = resolveIntakeAssetUrl(
+            `/api/intake/stream/${encodedId}?quality=high`,
+            endpoint,
+        );
+        const stdUrl = resolveIntakeAssetUrl(
+            `/api/intake/stream/${encodedId}?quality=standard`,
+            endpoint,
+        );
+        const artwork = resolveIntakeAssetUrl(
+            track.artwork || `/api/intake/cover/${encodedId}?size=500`,
+            endpoint,
+        );
         return {
             id: track.navidromeId,
             platform: navidromePlatform,
             title: track.title,
             artist: track.artist,
             album: track.album ?? '',
-            artwork: track.artwork ?? '',
+            artwork,
             duration: typeof track.duration === 'number' ? track.duration : 0,
+            url: superUrl,
             qualities: {
-                high: {},
-                super: {},
+                super: superUrl ? { url: superUrl } : {},
+                high: highUrl ? { url: highUrl } : {},
+                standard: stdUrl ? { url: stdUrl } : {},
             },
         };
     }
@@ -255,10 +356,10 @@ export function toPlayableMusicItem(track: RecommendedTrack): MusicItem {
         typeof raw.id === 'string' || typeof raw.id === 'number'
             ? String(raw.id)
             : track.id;
-    const resolvedArtwork =
-        track.artwork ||
-        (typeof raw.artwork === 'string' ? raw.artwork : '') ||
-        '';
+    const resolvedArtwork = resolveIntakeAssetUrl(
+        track.artwork || (typeof raw.artwork === 'string' ? raw.artwork : ''),
+        endpoint,
+    );
 
     return {
         ...rawNested,
