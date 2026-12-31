@@ -135,6 +135,22 @@ def frame(inset,t,m):
         for side in [-1,1]:
             box(sign*(a-3),side*(b-3),9,t,10,10,m,t*.45).rotation_euler.z = sign*side*math.pi/4
 
+# 独立侧壁烘焙不改已有六张素材，几何厚度由客户端 142:125:10.4 的实体网格承担。
+scene.render.resolution_y = 96
+box(0, 0, 0, 714, 52, 10, edge, 3)
+for y in (-22, 22):
+    box(0, y, 7, 710, 2, 4, silver, .8)
+for x in range(-342, 343, 9):
+    box(x, 0, 6, 1.2, 42, 3, edge, .4)
+scene.render.filepath = str(out / 'jewel_sidewall.png')
+bpy.ops.render.render(write_still=True)
+for o in list(scene.objects):
+    if o.type == 'MESH':
+        bpy.data.objects.remove(o, do_unlink=True)
+scene.render.resolution_y = 676
+if '--sidewall-only' in sys.argv:
+    sys.exit()
+
 for i,name in enumerate(names):
     if i < 2:
         base = smoke if i==0 else ice

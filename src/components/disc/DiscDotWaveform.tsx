@@ -20,6 +20,7 @@ interface DiscDotWaveformProps {
     dark?: boolean;
     showTime?: boolean;
     accessibilityLabel?: string;
+    onHaptic?: (style: 'tick' | 'click') => void;
     onSeekStart?: () => void;
     onSeekChange?: (seconds: number) => void;
     onSeekEnd?: (seconds: number) => void;
@@ -53,6 +54,7 @@ function DiscDotWaveform({
     dark,
     showTime = true,
     accessibilityLabel,
+    onHaptic,
     onSeekStart,
     onSeekChange,
     onSeekEnd,
@@ -62,6 +64,7 @@ function DiscDotWaveform({
     const colors = dark ? couiDarkColors : theme;
     const [width, setWidth] = useState(0);
     const [preview, setPreview] = useState<number | null>(null);
+    const lastColumn = useRef(-1);
     const lastChange = useRef<number | null>(null);
     const path = useMemo(() => dotPath(seed, width), [seed, width]);
     const slider = useSlider({
@@ -71,15 +74,24 @@ function DiscDotWaveform({
         accessibilityValueText: formatDurationLabel(preview ?? position),
         disabled: !onSeekEnd && !onSeekChange,
         onChangeStart: () => {
+            lastColumn.current = -1;
             lastChange.current = null;
             onSeekStart?.();
         },
         onChange: seconds => {
+            const column = Math.floor(
+                ((seconds / Math.max(1, duration)) * width) / pitch,
+            );
+            if (column !== lastColumn.current) {
+                onHaptic?.('tick');
+                lastColumn.current = column;
+            }
             lastChange.current = seconds;
             if (showTime) setPreview(Math.floor(seconds));
             onSeekChange?.(seconds);
         },
         onChangeEnd: seconds => {
+            onHaptic?.('click');
             setPreview(null);
             if (lastChange.current !== seconds) onSeekChange?.(seconds);
             lastChange.current = null;

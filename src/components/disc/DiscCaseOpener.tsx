@@ -1,13 +1,20 @@
 import { Image } from 'expo-image';
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { StyleSheet, View } from 'react-native';
+import {
+    GestureDetector,
+    usePanGesture,
+    useTapGesture,
+    useExclusiveGestures,
+} from 'react-native-gesture-handler';
 import Animated, {
+    cancelAnimation,
     useAnimatedStyle,
     useDerivedValue,
     useSharedValue,
     withSpring,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import innerLid from '@/assets/disc/jewel_lid_inner_open.png';
 import lidOverlay from '@/assets/disc/jewel_lid_overlay.png';
@@ -21,50 +28,124 @@ import {
 
 import { discLayout } from './discGeometry';
 import { SpinningTray, type DiscJewelCaseProps } from './DiscJewelCase';
+import { faceMatrix } from './discMesh';
 import { DiscOpticalLayer } from './DiscOpticalLayer';
 
 interface DiscCaseOpenerProps extends Omit<DiscJewelCaseProps, 'variant'> {
     opened: boolean;
     onDiscPress?: () => void;
+    onOpenedChange?: (opened: boolean) => void;
+    onDiscSwipe?: (direction: 'next' | 'previous') => void;
 }
 
 function DiscCaseOpener({
     opened,
     onDiscPress,
+    onOpenedChange,
+    onDiscSwipe,
+    onHaptic,
     width = couiDimens.discStageWidth,
     ...record
 }: DiscCaseOpenerProps) {
     const { colors } = useCouiTheme();
-    const { height, radius, left, top, diameter } = discLayout(width);
-    const bare = record.archiveState === 'streaming';
-    const hinge = useSharedValue(bare || opened ? 1 : 0);
-    const spread = useSharedValue(opened && !bare ? 1 : 0);
+    const { height, radius } = discLayout(width);
+    const hinge = useSharedValue(opened ? 1 : 0);
+    const spread = useSharedValue(opened ? 1 : 0);
     const x = useSharedValue(0);
     const y = useSharedValue(0);
     useEffect(() => {
-        spread.value = withSpring(
-            opened && !bare ? 1 : 0,
-            DISC_CASE_HINGE_SPRING,
-        );
-        hinge.value = withSpring(
-            bare || opened ? 1 : 0,
-            DISC_CASE_HINGE_SPRING,
-        );
-    }, [bare, opened, hinge, spread]);
+        spread.value = withSpring(opened ? 1 : 0, DISC_CASE_HINGE_SPRING);
+        hinge.value = withSpring(opened ? 1 : 0, DISC_CASE_HINGE_SPRING);
+    }, [opened, hinge, spread]);
+    const edge = useSharedValue(false);
+    const initialHinge = useSharedValue(0);
+    const landed = (value: boolean) => {
+        onOpenedChange?.(value);
+        onHaptic?.('snap');
+    };
     const pan = usePanGesture({
         enabled: width > 0,
         maxPointers: 1,
+        activeOffsetX: [-8, 8],
+        activeOffsetY: -8,
+        failOffsetY: 18,
+        onActivate: e => {
+            'worklet';
+            cancelAnimation(hinge);
+            edge.value =
+                e.x - e.translationX > width * 0.82 || hinge.value > 0.1;
+            initialHinge.value = hinge.value;
+        },
         onUpdate: e => {
             'worklet';
+            if (edge.value) {
+                hinge.value = Math.max(
+                    0,
+                    Math.min(
+                        1,
+                        initialHinge.value - e.translationX / (width * 0.8),
+                    ),
+                );
+                spread.value = hinge.value;
+                return;
+            }
             x.value = Math.min(1, Math.max(-1, (2 * e.translationX) / width));
             y.value = Math.min(1, Math.max(-1, (2 * e.translationY) / height));
         },
-        onFinalize: () => {
+        onDeactivate: e => {
             'worklet';
+            if (edge.value) {
+                const target = hinge.value >= 0.5;
+                hinge.value = withSpring(
+                    target ? 1 : 0,
+                    DISC_CASE_HINGE_SPRING,
+                    done => {
+                        if (done) scheduleOnRN(landed, target);
+                    },
+                );
+                spread.value = withSpring(
+                    target ? 1 : 0,
+                    DISC_CASE_HINGE_SPRING,
+                );
+            } else if (
+                !e?.canceled &&
+                onDiscSwipe &&
+                Math.abs(e?.velocityX ?? 0) > 900 &&
+                Math.abs(e?.translationX ?? 0) > width * 0.18
+            ) {
+                scheduleOnRN(
+                    onDiscSwipe,
+                    e.velocityX < 0 ? 'next' : 'previous',
+                );
+            }
             x.value = withSpring(0, DISC_TILT_RETURN_SPRING);
             y.value = withSpring(0, DISC_TILT_RETURN_SPRING);
         },
     });
+    const doubleTap = useTapGesture({
+        numberOfTaps: 2,
+        maxDistance: 10,
+        onActivate: () => {
+            'worklet';
+            const target = hinge.value < 0.5;
+            hinge.value = withSpring(
+                target ? 1 : 0,
+                DISC_CASE_HINGE_SPRING,
+                done => {
+                    if (done) scheduleOnRN(landed, target);
+                },
+            );
+            spread.value = withSpring(target ? 1 : 0, DISC_CASE_HINGE_SPRING);
+        },
+    });
+    const discTap = useTapGesture({
+        maxDistance: 8,
+        onActivate: () => {
+            'worklet';
+            if (opened && onDiscPress) scheduleOnRN(onDiscPress);
+        },
+    });
+    const gesture = useExclusiveGestures(pan, doubleTap, discTap);
     const light = useDerivedValue(() => ({
         x: x.value,
         y: y.value,
@@ -78,24 +159,35 @@ function DiscCaseOpener({
     const pose = useAnimatedStyle(() => ({
         transform: [
             { perspective: width * 3.8 },
-            { rotateX: `${-y.value * 18}deg` },
-            { rotateY: `${x.value * 22}deg` },
             { translateX: width * 0.25 * spread.value },
             { scale: 1 - spread.value * 0.5 },
         ],
     }));
     const cover = useAnimatedStyle(() => ({
         transform: [
+            { matrix: faceMatrix(width, x.value * 22, -y.value * 18) },
+            { translateX: width * (8 / 142) * 0.72 * x.value },
+            { translateY: height * (8 / 125) * 0.72 * y.value },
+            { translateX: -width / 2 },
             { perspective: width * 4.5 },
             { rotateY: `${-180 * hinge.value}deg` },
+            { translateX: width / 2 },
         ],
     }));
     const lining = useAnimatedStyle(() => ({
         opacity: Math.max(0, 2 * hinge.value - 1) * 0.81,
     }));
     return (
-        <GestureDetector gesture={pan}>
-            <View style={{ width, height }}>
+        <GestureDetector gesture={gesture}>
+            <View
+                style={{ width, height }}
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={record.title}
+                onAccessibilityTap={() => {
+                    if (opened) onDiscPress?.();
+                }}
+            >
                 <Animated.View style={pose}>
                     <SpinningTray
                         {...record}
@@ -103,12 +195,12 @@ function DiscCaseOpener({
                         variant="detail"
                         light={light}
                         lid={false}
+                        onHaptic={onHaptic}
                     />
                     <Animated.View
                         pointerEvents="none"
                         style={[
                             styles.lid,
-                            { opacity: bare ? 0 : 1 },
                             {
                                 borderColor: colors.jewelPlasticEdge,
                                 borderRadius: radius,
@@ -144,23 +236,6 @@ function DiscCaseOpener({
                             light={lidLight}
                         />
                     </Animated.View>
-                    {opened && onDiscPress ? (
-                        <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={record.title}
-                            onPress={onDiscPress}
-                            style={[
-                                styles.hit,
-                                {
-                                    left,
-                                    top,
-                                    width: diameter,
-                                    height: diameter,
-                                    borderRadius: diameter / 2,
-                                },
-                            ]}
-                        />
-                    ) : null}
                 </Animated.View>
             </View>
         </GestureDetector>
@@ -170,11 +245,9 @@ function DiscCaseOpener({
 const styles = StyleSheet.create({
     lid: {
         ...StyleSheet.absoluteFill,
-        transformOrigin: 'left center',
         overflow: 'hidden',
         borderWidth: couiDimens.dividerHairline,
     },
-    hit: { position: 'absolute' },
     overlay: {
         position: 'absolute',
         width: '107.56%',

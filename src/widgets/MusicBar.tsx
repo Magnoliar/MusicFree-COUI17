@@ -3,7 +3,7 @@
  * 保留原版横滑切歌与点按进入播放页全部交互，接入 usePlaybackRouteInfo 展示极简音源状态点
  */
 import { useNavigation } from '@react-navigation/native';
-import { useCallback, useEffect, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import {
     StyleSheet,
     Text as RNText,
@@ -41,6 +41,8 @@ import { useIsFavorite } from '@/core/playlist';
 import { layout, space } from '@/design';
 import { useLayoutClass, type LayoutClass } from '@/hooks/useLayoutClass';
 import { useT } from '@/i18n';
+import { setDiscHeroOrigin } from '@/infra/discHeroOrigin';
+import { triggerHaptic } from '@/infra/haptics';
 import { CouiGlassSurface, useCouiTheme } from '@/theme/coui17';
 import { firstNonBlank } from '@/utils/text';
 
@@ -134,14 +136,23 @@ export function MusicBar({
         ],
     }));
 
-    const openDetail = useCallback(
-        () => navigation.navigate('MusicDetail'),
-        [navigation],
-    );
+    const coverRef = useRef<ViewInstance>(null);
+    const openDetail = useCallback(() => {
+        if (!coverRef.current) {
+            navigation.navigate('MusicDetail');
+            return;
+        }
+        coverRef.current.measureInWindow((x, y, width, height) => {
+            setDiscHeroOrigin({ x, y, width, height, source: 'musicBar' });
+            navigation.navigate('MusicDetail');
+        });
+    }, [navigation]);
     const skipNext = useCallback(() => {
+        triggerHaptic('click');
         player.skipToNext().catch(() => {});
     }, []);
     const skipPrev = useCallback(() => {
+        triggerHaptic('click');
         player.skipToPrevious().catch(() => {});
     }, []);
     const openQueue = useCallback(() => {
@@ -285,17 +296,19 @@ export function MusicBar({
                                 }
                             }}
                         >
-                            <DiscJewelCase
-                                width={coverSize}
-                                title={title}
-                                subtitle={artist}
-                                artwork={current.artwork}
-                                archiveState={
-                                    nas === 'in_nas' || favorite
-                                        ? 'archived'
-                                        : 'streaming'
-                                }
-                            />
+                            <View ref={coverRef} collapsable={false}>
+                                <DiscJewelCase
+                                    width={coverSize}
+                                    title={title}
+                                    subtitle={artist}
+                                    artwork={current.artwork}
+                                    archiveState={
+                                        nas === 'in_nas' || favorite
+                                            ? 'archived'
+                                            : 'streaming'
+                                    }
+                                />
+                            </View>
                             <View style={styles.textCol}>
                                 <RNText
                                     numberOfLines={1}

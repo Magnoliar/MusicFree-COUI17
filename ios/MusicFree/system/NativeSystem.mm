@@ -7,10 +7,23 @@
 //
 
 #import "NativeSystem.h"
+#import <UIKit/UIKit.h>
 
 @implementation NativeSystem
 
 RCT_EXPORT_MODULE()
+
+- (void)triggerHaptic:(NSString *)style {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if ([style isEqualToString:@"tick"] || [style isEqualToString:@"click"]) {
+            [[[UISelectionFeedbackGenerator alloc] init] selectionChanged];
+        } else {
+            UIImpactFeedbackStyle impact = [style isEqualToString:@"heavy"]
+                ? UIImpactFeedbackStyleHeavy : UIImpactFeedbackStyleMedium;
+            [[[UIImpactFeedbackGenerator alloc] initWithStyle:impact] impactOccurred];
+        }
+    });
+}
 
 - (void)exitApp {
     // iOS 无法程序化退出，no-op

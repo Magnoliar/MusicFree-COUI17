@@ -25,6 +25,7 @@ import {
 } from '@/core/player';
 import { pressScale } from '@/design';
 import { useT } from '@/i18n';
+import { triggerHaptic } from '@/infra/haptics';
 import { couiDarkColors } from '@/theme/coui17/colors';
 import { showPlayQueuePanel } from '@/widgets/overlays/PlayQueuePanel';
 
@@ -194,7 +195,10 @@ export const PlayControls = memo(function PlayControlsBase({
                         size="md"
                         tone={couiDarkColors.archiveCanvas}
                         accessibilityLabel={t('musicDetail.a11y.previous')}
-                        onPress={() => player.skipToPrevious().catch(() => {})}
+                        onPress={() => {
+                            triggerHaptic('click');
+                            return player.skipToPrevious().catch(() => {});
+                        }}
                     />
                 </View>
                 <PlayButton
@@ -226,7 +230,10 @@ export const PlayControls = memo(function PlayControlsBase({
                         size="md"
                         tone={couiDarkColors.archiveCanvas}
                         accessibilityLabel={t('musicDetail.a11y.next')}
-                        onPress={() => player.skipToNext().catch(() => {})}
+                        onPress={() => {
+                            triggerHaptic('click');
+                            return player.skipToNext().catch(() => {});
+                        }}
                     />
                 </View>
             </View>

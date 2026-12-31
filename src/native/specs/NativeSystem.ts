@@ -28,6 +28,7 @@ export interface StorageVolumeInfo {
 
 /** OS 门与动作契约 */
 export interface Spec extends TurboModule {
+    triggerHaptic(style: string): void;
     /** 硬退出：停前台 Service + finishAndRemoveTask + killProcess（iOS no-op） */
     exitApp(): void;
 

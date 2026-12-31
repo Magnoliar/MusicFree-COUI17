@@ -26,6 +26,8 @@ interface ScreenProps {
     statusBarStyle?: 'light' | 'dark' | 'auto';
     /** false = 本屏自管状态栏（如集合详情页由滚动联动的 AppBar 自渲染 StatusBar），Screen 不渲染、避免双源 */
     statusBar?: boolean;
+    /** 透明模态由自己的动画背景控制透出程度。 */
+    transparent?: boolean;
     children: ReactNode;
 }
 
@@ -52,6 +54,7 @@ export function Screen({
     edges = DEFAULT_EDGES,
     statusBarStyle = 'auto',
     statusBar = true,
+    transparent = false,
     children,
 }: ScreenProps) {
     const colors = useColors();
@@ -73,7 +76,16 @@ export function Screen({
             ? 'light-content'
             : 'dark-content';
     return (
-        <View style={[styles.root, { backgroundColor: colors[background] }]}>
+        <View
+            style={[
+                styles.root,
+                {
+                    backgroundColor: transparent
+                        ? 'transparent'
+                        : colors[background],
+                },
+            ]}
+        >
             {/* 壁纸铺在安全区之外：绝对定位以内边距盒为参照，放进 SafeAreaView 会一起缩进去 */}
             {onSubstrate ? <SubstrateLayer /> : null}
             {statusBar ? <StatusBar barStyle={barStyle} /> : null}

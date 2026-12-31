@@ -1589,9 +1589,9 @@
             "floatingLyricSettings": "懸浮歌詞設定"
         },
         "car": {
-            "section": "車機與藍牙",
-            "showLyric": "顯示歌詞",
-            "showLyricHint": "開啟後，車機、藍牙裝置、鎖定畫面和播放通知會用目前這句歌詞取代歌名，第二行顯示「歌名 - 歌手」。"
+            "section": "狀態列與車載歌詞",
+            "showLyric": "狀態列與工作階段歌詞",
+            "showLyricHint": "開啟後向支援的狀態列推送目前歌詞，並在車機、藍牙、鎖定畫面和播放通知中顯示。暫停或無歌詞時恢復歌名。"
         },
         "playlist": {
             "section": "歌單與歷史",

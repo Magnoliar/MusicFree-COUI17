@@ -1724,9 +1724,9 @@
             "floatingLyricSettings": "Floating lyrics settings"
         },
         "car": {
-            "section": "Car & Bluetooth",
-            "showLyric": "Show lyrics",
-            "showLyricHint": "When on, the current lyric line replaces the song title on car and Bluetooth displays, the lock screen, and playback notifications. The second line shows “Song - Artist”."
+            "section": "Status bar and car lyrics",
+            "showLyric": "Status bar and session lyrics",
+            "showLyricHint": "Send the current lyric to supported status bars, car and Bluetooth displays, the lock screen, and playback notifications. Pausing or missing lyrics restores the song title."
         },
         "playlist": {
             "section": "Playlists & history",

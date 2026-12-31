@@ -19,6 +19,7 @@ import {
 import { Backdrop } from './Backdrop';
 import { CoverStage } from './CoverStage';
 import { CoverTools } from './CoverTools';
+import { HeroFade } from './DiscHeroTransition';
 import { KeepScreenAwake } from './KeepScreenAwake';
 import { LyricToggles } from './LyricToggles';
 import { LyricTools } from './LyricTools';
@@ -49,22 +50,26 @@ export function NowPlayingWide() {
     const key = current ? mediaKey(current) : 'none';
 
     return (
-        <Screen background="coverVeil" edges={[]}>
+        <Screen background="coverVeil" edges={[]} transparent>
             <KeepScreenAwake />
-            <Backdrop artwork={artwork} />
+            <HeroFade background>
+                <Backdrop artwork={artwork} />
+            </HeroFade>
             <View
                 style={[
                     styles.content,
                     { paddingTop: insets.top, paddingBottom: insets.bottom },
                 ]}
             >
-                <NowPlayingNav
-                    position={navPosition}
-                    mode="cover"
-                    onModeChange={noop}
-                    showModeSwitch={false}
-                    rowStyle={PLAYER_WIDE_NAV_ROW}
-                />
+                <HeroFade>
+                    <NowPlayingNav
+                        position={navPosition}
+                        mode="cover"
+                        onModeChange={noop}
+                        showModeSwitch={false}
+                        rowStyle={PLAYER_WIDE_NAV_ROW}
+                    />
+                </HeroFade>
                 {/* 左右安全区由 Screen 的 SafeAreaView 恒缩，这里只留外内距 */}
                 <View style={styles.columns}>
                     <View style={[styles.pane, { width: leadWidth }]}>

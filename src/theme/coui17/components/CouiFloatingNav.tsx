@@ -2,7 +2,7 @@
  * COUI 17 底部两段/三段自适应悬浮液态玻璃胶囊导航栏
  * 两段式主架构：左侧主三标签毛玻璃胶囊 + 右侧 10dp 呼吸间距接 56dp 独立玻璃圆钮（常态搜索 / 下滑收折变封面播放球）
  */
-import { type ReactNode, type RefObject } from 'react';
+import { useState, useEffect, type ReactNode, type RefObject } from 'react';
 import {
     Pressable,
     StyleSheet,
@@ -60,7 +60,6 @@ function FloatingNavCell({
     const contentColor = active
         ? colors.archiveCanvas
         : colors.onSurfaceSecondary;
-    const activePillBg = colors.onSurface;
     return (
         <Pressable
             onPress={item.onPress}
@@ -83,7 +82,7 @@ function FloatingNavCell({
                         height: dimens.floatingNavItemHeight,
                         maxWidth: 86,
                         borderRadius: dimens.floatingNavItemHeight / 2,
-                        backgroundColor: active ? activePillBg : 'transparent',
+                        backgroundColor: 'transparent',
                     },
                     animStyle,
                 ]}
@@ -123,7 +122,20 @@ export function CouiFloatingNav({
     endAccessory,
     style,
 }: CouiFloatingNavProps) {
-    const { dimens } = useCouiTheme();
+    const { dimens, colors } = useCouiTheme();
+    const [width, setWidth] = useState(0);
+    const cellWidth = (width - 12) / Math.max(1, items.length);
+    const index = Math.max(
+        0,
+        items.findIndex(item => item.key === activeKey),
+    );
+    const position = useSharedValue(index);
+    useEffect(() => {
+        position.value = withSpring(index, COUI_RELEASE_SPRING);
+    }, [index, position]);
+    const indicator = useAnimatedStyle(() => ({
+        transform: [{ translateX: position.value * cellWidth }],
+    }));
     const hasBoth = Boolean(startAccessory && endAccessory);
     const hasOneSide = Boolean(startAccessory || endAccessory) && !hasBoth;
 
@@ -154,6 +166,27 @@ export function CouiFloatingNav({
                 ]}
                 contentStyle={styles.pillRow}
             >
+                <View
+                    onLayout={e => setWidth(e.nativeEvent.layout.width)}
+                    style={styles.measure}
+                    pointerEvents="none"
+                />
+                {cellWidth > 0 ? (
+                    <Animated.View
+                        pointerEvents="none"
+                        style={[
+                            styles.indicator,
+                            {
+                                left: 6 + Math.max(0, (cellWidth - 86) / 2),
+                                width: Math.min(86, cellWidth),
+                                height: dimens.floatingNavItemHeight,
+                                borderRadius: dimens.floatingNavItemHeight / 2,
+                                backgroundColor: colors.onSurface,
+                            },
+                            indicator,
+                        ]}
+                    />
+                ) : null}
                 {items.map(item => (
                     <FloatingNavCell
                         key={item.key}
@@ -171,6 +204,8 @@ export function CouiFloatingNav({
 }
 
 const styles = StyleSheet.create({
+    measure: { ...StyleSheet.absoluteFill },
+    indicator: { position: 'absolute' },
     dockRow: {
         width: '100%',
         flexDirection: 'row',

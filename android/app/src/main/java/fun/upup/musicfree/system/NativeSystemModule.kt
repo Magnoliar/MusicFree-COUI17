@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -71,6 +72,24 @@ class NativeSystemModule(private val reactContext: ReactApplicationContext) :
     override fun onHostPause() = Unit
 
     override fun onHostDestroy() = Unit
+
+    override fun triggerHaptic(style: String) {
+        UiThreadUtil.runOnUiThread {
+            val view = reactContext.currentActivity?.window?.decorView ?: return@runOnUiThread
+            val effect = when (style) {
+                "tick" -> if (Build.VERSION.SDK_INT >= 34) {
+                    HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+                } else HapticFeedbackConstants.CLOCK_TICK
+                "click" -> HapticFeedbackConstants.CONTEXT_CLICK
+                "snap" -> if (Build.VERSION.SDK_INT >= 30) {
+                    HapticFeedbackConstants.CONFIRM
+                } else HapticFeedbackConstants.CONTEXT_CLICK
+                "heavy" -> HapticFeedbackConstants.LONG_PRESS
+                else -> return@runOnUiThread
+            }
+            view.performHapticFeedback(effect)
+        }
+    }
 
     override fun exitApp() {
         reactContext.currentActivity?.finishAndRemoveTask()

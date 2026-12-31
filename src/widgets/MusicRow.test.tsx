@@ -29,11 +29,15 @@ jest.mock('@/components/ui/ListItem', () => {
 jest.mock('@/components/ui/Tag', () => ({ Tag: 'Tag' }));
 jest.mock('@/components/ui/Text', () => ({ Text: 'Text' }));
 jest.mock('@/core/mediaMeta', () => ({ useHasLocalFile: () => false }));
+jest.mock('@/core/nasHoarder', () => ({ useTrackNasStatus: () => 'none' }));
 jest.mock('@/core/player', () => ({
     player: { play: jest.fn(() => Promise.resolve()) },
     useIsCurrentMusic: () => false,
 }));
-jest.mock('@/design', () => ({ space: { xl: 24, lg: 16 } }));
+jest.mock('@/design', () => ({
+    space: { xl: 24, lg: 16 },
+    useColors: () => ({ primary: 'test' }),
+}));
 jest.mock('@/i18n', () => ({
     useT: () => (key: string, params?: Record<string, unknown>) =>
         `${key}${params ? JSON.stringify(params) : ''}`,
@@ -66,7 +70,7 @@ it('标题 / 歌手 / 专辑为非字符串时不崩溃并回落', () => {
     ).toBe('musicRow.a11y.more{"title":"media.unknownTitle"}');
 });
 
-it('有效字段去空白后展示，副标题按「歌手 - 专辑」拼', () => {
+it('有效字段去空白后展示，副标题按分隔符拼接', () => {
     const item = {
         platform: 'p',
         id: '1',
@@ -78,5 +82,5 @@ it('有效字段去空白后展示，副标题按「歌手 - 专辑」拼', () =
     const texts = renderer.root
         .findAllByType('Text' as never)
         .map(node => node.props.children);
-    expect(texts).toEqual(['歌', '手 - 专']);
+    expect(texts).toEqual(['歌', '手 | 专']);
 });

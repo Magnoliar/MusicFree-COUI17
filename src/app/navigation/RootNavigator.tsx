@@ -76,7 +76,16 @@ export function RootNavigator() {
                 component={DirectoryBrowserScreen}
             />
             <Stack.Screen name="ScanSettings" component={ScanSettingsScreen} />
-            <Stack.Screen name="MusicDetail" component={MusicDetailScreen} />
+            <Stack.Screen
+                name="MusicDetail"
+                component={MusicDetailScreen}
+                options={{
+                    presentation: 'transparentModal',
+                    animation: 'none',
+                    gestureEnabled: false,
+                    contentStyle: { backgroundColor: 'transparent' },
+                }}
+            />
             <Stack.Screen
                 name="MusicComments"
                 component={MusicCommentsScreen}

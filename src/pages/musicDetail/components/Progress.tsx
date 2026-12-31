@@ -6,6 +6,7 @@ import { Text } from '@/components/ui/Text';
 import { player, useCurrentMusic, useProgress } from '@/core/player';
 import { space } from '@/design';
 import { useT } from '@/i18n';
+import { triggerHaptic } from '@/infra/haptics';
 import { formatDuration } from '@/utils/time';
 
 const SEEK_SETTLE_MS = 1200;
@@ -40,6 +41,7 @@ export const Progress = memo(function ProgressBase() {
     return (
         <View>
             <DiscDotWaveform
+                onHaptic={triggerHaptic}
                 key={current?.id}
                 seed={current?.id ?? 0}
                 position={value}

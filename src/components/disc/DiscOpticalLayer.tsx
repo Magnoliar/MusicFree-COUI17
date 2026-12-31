@@ -14,6 +14,8 @@ interface DiscLight {
     x: number;
     y: number;
     intensity: number;
+    yaw?: number;
+    pitch?: number;
 }
 
 interface DiscOpticalLayerProps {

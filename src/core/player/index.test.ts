@@ -22,6 +22,13 @@ jest.mock('./sourceCache', () => ({
     sourceCacheKey: () => '',
 }));
 jest.mock('./sourceResolver', () => ({ SourceResolver: class {} }));
+jest.mock('@/core/recommendFeedbackTracker', () => ({
+    recommendFeedbackTracker: {
+        onPauseOrStop: jest.fn(),
+        onManualSkipNext: jest.fn(),
+        onManualSkipPrevious: jest.fn(),
+    },
+}));
 
 const mockReload = jest.fn(
     async (_resumePosition?: number): Promise<void> => undefined,

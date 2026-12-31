@@ -8,15 +8,23 @@
 
 ### 变更
 
-- 首页支持波浪与唱片架浏览，曲库新增专辑聚合和三种视图，播放页支持开盒、倾斜唱片和点阵进度条。
+- 首页支持带景深的波浪与唱片架浏览，曲库提供专辑聚合和三种视图。透明立体唱片盒支持跟手掀盖、惯性启停、换碟、机械触觉和播放页连续进出。
 
 - 调整浅色与深色主题的背景、文字对比度、分隔线和分段控件配色。
 
+### 修复
+
+- Android 媒体会话补齐已知时长与通知歌词输出，播放通知支持系统进度与兼容设备的状态栏歌词。
+
 ### Changed
 
-- Browse recommendations in Wave or Shelf mode, explore albums in three library views, and open or tilt a CD case above a dotted playback timeline.
+- Browse recommendations in Wave or Shelf mode with depth of field, explore albums in three library views, and interact with solid transparent CD cases, hinged lids, inertial spinning, disc exchanges, tactile feedback and continuous player transitions.
 
 - Updated backgrounds, text contrast, dividers and segmented controls in both light and dark themes.
+
+### Fixed
+
+- Publish known duration and lyric tickers to Android media controls and compatible status bars.
 
 ## [1.0.1] - 2026-12-06
 

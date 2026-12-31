@@ -1,13 +1,12 @@
 import { Image, type ImageProps } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
-    cancelAnimation,
-    Easing,
     useAnimatedStyle,
     useSharedValue,
-    withRepeat,
+    useFrameCallback,
+    withSpring,
     withTiming,
     type DerivedValue,
     type SharedValue,
@@ -19,10 +18,13 @@ import hub from '@/assets/disc/jewel_hub.png';
 import overlay from '@/assets/disc/jewel_lid_overlay.png';
 import trayDark from '@/assets/disc/jewel_tray_dark.png';
 import trayLight from '@/assets/disc/jewel_tray_light.png';
+import { couiDarkColors } from '@/theme/coui17/colors';
 import { useCouiTheme } from '@/theme/coui17/CouiProvider';
 import { couiDimens } from '@/theme/coui17/dimens';
 
+import { DiscCaseBody } from './DiscCaseBody';
 import { discLayout } from './discGeometry';
+import { faceMatrix } from './discMesh';
 import { DiscOpticalLayer, type DiscLight } from './DiscOpticalLayer';
 
 interface DiscJewelCaseProps {
@@ -33,6 +35,8 @@ interface DiscJewelCaseProps {
     playing?: boolean;
     archiveState?: 'archived' | 'streaming';
     variant?: 'compact' | 'showcase' | 'detail';
+    exchange?: SharedValue<number>;
+    onHaptic?: (style: 'tick' | 'click' | 'snap' | 'heavy') => void;
 }
 
 interface TrayProps extends DiscJewelCaseProps {
@@ -159,6 +163,9 @@ const DiscTray = memo(function DiscTrayView({
     rotation,
     lid = true,
     archiveState = 'archived',
+    onHaptic,
+    playing,
+    exchange,
 }: TrayProps) {
     const { colors, isDark } = useCouiTheme();
     const layout = discLayout(width);
@@ -171,149 +178,271 @@ const DiscTray = memo(function DiscTrayView({
             duration: compact ? 0 : 540,
         });
     }, [archived, compact, press]);
-    const shell = useAnimatedStyle(() => ({
-        opacity: Math.min(1, press.value * 2),
-        transform: [{ translateY: height * 0.1 * (1 - press.value) }],
+    const suspension = useSharedValue(playing ? 1 : 0);
+    useEffect(() => {
+        suspension.value = withSpring(playing ? 1 : 0, {
+            damping: 24,
+            stiffness: 100,
+        });
+    }, [playing, suspension]);
+    const bodyPose = useAnimatedStyle(() => ({
+        transform: [
+            { translateY: width * 0.006 * (1 - suspension.value) },
+            { scale: 0.997 + suspension.value * 0.003 },
+        ],
     }));
-    const settle = useAnimatedStyle(() => ({
-        transform: [{ scale: 1 + 0.08 * Math.sin(Math.PI * press.value) }],
+    const shadow = useAnimatedStyle(() => ({
+        opacity: isDark ? 0.45 : 0.16,
+        filter: [{ blur: width * 0.035 }],
+        transform: [
+            { translateX: -(light?.value.x ?? 0) * width * 0.065 },
+            { translateY: height * 0.13 - suspension.value * height * 0.015 },
+            { scale: 0.98 - suspension.value * 0.02 },
+            { skewX: `${(light?.value.x ?? 0) * -8}deg` },
+        ],
     }));
-    const close = useAnimatedStyle(() => ({
+    const plane = useAnimatedStyle(() => {
+        const yaw = light?.value.yaw ?? (light?.value.x ?? 0) * 22;
+        const pitch = light?.value.pitch ?? -(light?.value.y ?? 0) * 18;
+        return {
+            opacity:
+                Math.cos((yaw * Math.PI) / 180) *
+                    Math.cos((pitch * Math.PI) / 180) >
+                0
+                    ? 1
+                    : 0,
+            transform: [{ matrix: faceMatrix(width, yaw, pitch) }],
+        };
+    });
+    const parallax = (factor: number) => {
+        'worklet';
+        return {
+            transform: [
+                {
+                    translateX:
+                        (light?.value.x ?? 0) * width * (8 / 142) * factor,
+                },
+                {
+                    translateY:
+                        (light?.value.y ?? 0) * height * (8 / 125) * factor,
+                },
+            ],
+        };
+    };
+    const shell = useAnimatedStyle(() => parallax(-0.45));
+    const discDepth = useAnimatedStyle(() => ({
+        opacity: 1 - Math.min(0.9, Math.abs(exchange?.value ?? 0) / width),
+        transform: [
+            {
+                translateX:
+                    (exchange?.value ?? 0) +
+                    (light?.value.x ?? 0) * width * (8 / 142) * 0.08,
+            },
+            { translateY: (light?.value.y ?? 0) * height * (8 / 125) * 0.08 },
+            { scale: 1 + 0.08 * Math.sin(Math.PI * press.value) },
+        ],
+    }));
+    const lidDepth = useAnimatedStyle(() => parallax(0.72));
+    const paper = useAnimatedStyle(() => ({
         opacity: press.value,
+        transform: [{ translateY: -height * (1 - press.value) }],
+    }));
+    const previousArchive = useRef(archived);
+    useEffect(() => {
+        if (archived && !previousArchive.current && !compact)
+            onHaptic?.('snap');
+        previousArchive.current = archived;
+    }, [archived, compact, onHaptic]);
+    const close = useAnimatedStyle(() => ({
+        opacity: 1,
         transform: [
             { perspective: width * 4 },
-            { rotateY: `${-150 * (1 - press.value)}deg` },
+            { rotateY: `${-12 * Math.sin(Math.PI * press.value)}deg` },
         ],
     }));
     return (
-        <View style={{ width, height }}>
-            <Animated.View
-                style={[
-                    StyleSheet.absoluteFill,
-                    styles.tray,
-                    {
-                        borderRadius: radius,
-                        backgroundColor: colors.jewelTray,
-                        borderColor: colors.jewelPlasticEdge,
-                    },
-                    shell,
-                ]}
-            >
-                <Image
-                    source={isDark ? trayDark : trayLight}
-                    contentFit="fill"
-                    style={[styles.trayImage, trayBounds]}
-                />
-                <DiscSpine {...{ title, subtitle, width, variant }} />
-            </Animated.View>
-            <Animated.View style={[StyleSheet.absoluteFill, settle]}>
-                <View
+        <Animated.View style={[{ width, height }, !compact && bodyPose]}>
+            {!compact ? (
+                <Animated.View
+                    pointerEvents="none"
                     style={[
-                        styles.record,
+                        StyleSheet.absoluteFill,
                         {
-                            left,
-                            top,
-                            width: diameter,
-                            height: diameter,
-                            borderRadius: diameter / 2,
-                            borderColor: colors.jewelPlasticEdge,
-                            backgroundColor: colors.archiveSpinePaper,
-                            opacity: archived ? 1 : 0.85,
+                            borderRadius: radius,
+                            backgroundColor: couiDarkColors.archiveCanvas,
                         },
+                        shadow,
                     ]}
-                >
-                    {artwork ? (
-                        rotation ? (
-                            <DiscPrint artwork={artwork} rotation={rotation} />
-                        ) : (
-                            <Image
-                                source={artwork}
-                                contentFit="cover"
-                                style={StyleSheet.absoluteFill}
-                            />
-                        )
-                    ) : null}
-                    <View
-                        style={[
-                            styles.inner,
-                            {
-                                borderRadius: diameter / 2,
-                                borderColor: colors.glassBorder,
-                            },
-                        ]}
-                    />
-                </View>
-                <DiscOpticalLayer
-                    {...layout}
-                    light={light}
-                    rotation={rotation}
-                    compact={compact}
-                    printed={!!artwork}
-                    plastic={lid && archived}
                 />
-                <View
-                    style={{
-                        position: 'absolute',
-                        left: left + diameter * 0.35,
-                        top: top + diameter * 0.35,
-                        width: diameter * 0.3,
-                        height: diameter * 0.3,
-                        borderRadius: diameter * 0.15,
-                        backgroundColor: archived
-                            ? colors.archiveCanvas
-                            : colors.jewelTray,
-                    }}
+            ) : null}
+            {!compact ? (
+                <DiscCaseBody
+                    {...{ width, height, light }}
+                    binding={
+                        archived ? (
+                            <Animated.View
+                                style={[
+                                    {
+                                        position: 'absolute',
+                                        width: layout.spine,
+                                        height,
+                                        left:
+                                            ((width * 10.4) / 142 -
+                                                layout.spine) /
+                                            2,
+                                        transform: [
+                                            {
+                                                scaleX:
+                                                    (width * 10.4) /
+                                                    142 /
+                                                    layout.spine,
+                                            },
+                                        ],
+                                    },
+                                ]}
+                            >
+                                <DiscSpine
+                                    {...{ title, subtitle, width, variant }}
+                                />
+                            </Animated.View>
+                        ) : null
+                    }
                 />
-                <Image
-                    source={archived ? hub : ring}
-                    contentFit="fill"
-                    style={[styles.trayImage, trayBounds]}
-                />
-            </Animated.View>
-            {lid && !compact && (
+            ) : null}
+            <Animated.View style={[StyleSheet.absoluteFill, !compact && plane]}>
                 <Animated.View
                     style={[
                         StyleSheet.absoluteFill,
-                        { transformOrigin: 'left center' },
-                        close,
+                        styles.tray,
+                        {
+                            borderRadius: radius,
+                            backgroundColor: colors.jewelTray,
+                            borderColor: colors.jewelPlasticEdge,
+                        },
+                        shell,
                     ]}
                 >
                     <Image
-                        source={overlay}
+                        source={isDark ? trayDark : trayLight}
+                        contentFit="fill"
+                        style={[styles.trayImage, trayBounds]}
+                    />
+                    <Animated.View style={paper}>
+                        <DiscSpine {...{ title, subtitle, width, variant }} />
+                    </Animated.View>
+                </Animated.View>
+                <Animated.View style={[StyleSheet.absoluteFill, discDepth]}>
+                    <View
+                        style={[
+                            styles.record,
+                            {
+                                left,
+                                top,
+                                width: diameter,
+                                height: diameter,
+                                borderRadius: diameter / 2,
+                                borderColor: colors.jewelPlasticEdge,
+                                backgroundColor: colors.archiveSpinePaper,
+                                opacity: archived ? 1 : 0.85,
+                            },
+                        ]}
+                    >
+                        {artwork ? (
+                            rotation ? (
+                                <DiscPrint
+                                    artwork={artwork}
+                                    rotation={rotation}
+                                />
+                            ) : (
+                                <Image
+                                    source={artwork}
+                                    contentFit="cover"
+                                    style={StyleSheet.absoluteFill}
+                                />
+                            )
+                        ) : null}
+                        <View
+                            style={[
+                                styles.inner,
+                                {
+                                    borderRadius: diameter / 2,
+                                    borderColor: colors.glassBorder,
+                                },
+                            ]}
+                        />
+                    </View>
+                    <DiscOpticalLayer
+                        {...layout}
+                        light={light}
+                        rotation={rotation}
+                        compact={compact}
+                        printed={!!artwork}
+                        plastic={lid}
+                    />
+                    <View
+                        style={{
+                            position: 'absolute',
+                            left: left + diameter * 0.35,
+                            top: top + diameter * 0.35,
+                            width: diameter * 0.3,
+                            height: diameter * 0.3,
+                            borderRadius: diameter * 0.15,
+                            backgroundColor: archived
+                                ? colors.archiveCanvas
+                                : colors.jewelTray,
+                        }}
+                    />
+                    <Image
+                        source={archived ? hub : ring}
                         contentFit="fill"
                         style={[styles.trayImage, trayBounds]}
                     />
                 </Animated.View>
-            )}
-        </View>
+                {lid && !compact && (
+                    <Animated.View
+                        style={[
+                            StyleSheet.absoluteFill,
+                            { transformOrigin: 'left center' },
+                            close,
+                            lidDepth,
+                        ]}
+                    >
+                        <Image
+                            source={overlay}
+                            contentFit="fill"
+                            style={[styles.trayImage, trayBounds]}
+                        />
+                    </Animated.View>
+                )}
+            </Animated.View>
+        </Animated.View>
     );
 });
 
 function SpinningTray(props: TrayProps) {
     const rotation = useSharedValue(0);
-    const { playing } = props;
+    const velocity = useSharedValue(0);
+    const exchange = props.exchange;
+    const motor = useSharedValue(props.playing ? 1 : 0);
     useEffect(() => {
-        const turn = 2 * Math.PI;
-        const period = 9000;
-        cancelAnimation(rotation);
-        if (playing) {
-            rotation.value = withRepeat(
-                withTiming(rotation.value + turn, {
-                    duration: period,
-                    easing: Easing.linear,
-                }),
-                -1,
-            );
-        } else if (rotation.value !== 0) {
-            // 二次减速的初速度与匀速段相同。
-            const duration = 520;
-            rotation.value = withTiming(
-                rotation.value + (turn * duration) / (2 * period),
-                { duration, easing: Easing.out(Easing.quad) },
-            );
-        }
-        return () => cancelAnimation(rotation);
-    }, [playing, rotation]);
+        motor.value = withSpring(props.playing ? 1 : 0, {
+            damping: 26,
+            stiffness: 70,
+        });
+    }, [props.playing, motor]);
+    useFrameCallback(frame => {
+        'worklet';
+        const dt = Math.min(frame.timeSincePreviousFrame ?? 0, 32) / 1000;
+        const target =
+            ((Math.abs(exchange?.value ?? 0) > 1
+                ? 0
+                : Math.max(0, motor.value)) *
+                2 *
+                Math.PI) /
+            9;
+        velocity.value += (target - velocity.value) * (1 - Math.exp(-dt * 4.2));
+        rotation.value = (rotation.value + velocity.value * dt) % (2 * Math.PI);
+    });
     return <DiscTray {...props} rotation={rotation} />;
 }
 

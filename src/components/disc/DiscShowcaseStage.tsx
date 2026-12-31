@@ -1,6 +1,12 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useState, useRef } from 'react';
+import {
+    Pressable,
+    StyleSheet,
+    Text,
+    View,
+    type ViewInstance,
+} from 'react-native';
 import {
     GestureDetector,
     useExclusiveGestures,
@@ -14,6 +20,7 @@ import Animated, {
     useDerivedValue,
     useSharedValue,
     withSpring,
+    FadeInDown,
     type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -32,7 +39,9 @@ import {
     discPose,
     snapDiscIndex,
 } from './discGeometry';
-import { DiscSpine, DiscTray, type DiscJewelCaseProps } from './DiscJewelCase';
+import { DiscTray, type DiscJewelCaseProps } from './DiscJewelCase';
+
+import type { DiscLight } from './DiscOpticalLayer';
 
 interface DiscShowcaseItem {
     id: string | number;
@@ -52,6 +61,13 @@ interface DiscShowcaseStageProps {
     height?: number;
     initialIndex?: number;
     onSelectItem?: (item: DiscShowcaseItem) => void;
+    onHaptic?: DiscJewelCaseProps['onHaptic'];
+    onMeasureOrigin?: (rect: {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    }) => void;
     onActiveIndexChange?: (index: number) => void;
 }
 
@@ -70,21 +86,32 @@ const StageCase = memo(function StageCaseView({
     position,
     morph,
 }: CaseProps) {
-    const { height, spine } = discLayout(width);
+    const { height } = discLayout(width);
     const pose = useDerivedValue(() =>
         discPose(index - position.value, morph.value),
     );
-    const light = useDerivedValue(() => ({
+    const light = useDerivedValue<DiscLight>(() => ({
         x: (pose.value.yaw - 65) / 47,
         y: pose.value.roll / 42,
         intensity: pose.value.highlight,
+        yaw:
+            pose.value.yaw -
+            (item.reveal
+                ? 32 *
+                  morph.value *
+                  Math.max(0, 1 - Math.abs(index - position.value))
+                : 0),
+        pitch: pose.value.pitch,
     }));
     const placement = useAnimatedStyle(() => {
         const p = pose.value;
         const distance = Math.abs(index - position.value);
         return {
             zIndex: Math.round(100 - distance * 20),
-            opacity: Math.min(1, Math.max(0, 4 - distance)),
+            opacity:
+                Math.min(1, Math.max(0, 4 - distance)) *
+                (1 - Math.min(0.23, distance * 0.06)),
+            filter: [{ blur: Math.min(5, Math.max(0, distance - 0.65) * 1.7) }],
             transform: [
                 { translateX: p.x * width },
                 { translateY: p.y * width },
@@ -93,32 +120,8 @@ const StageCase = memo(function StageCaseView({
             ],
         };
     });
-    // 盘面绕书脊转动。右排转过 90 度，露出透明盒背面。
-    const face = useAnimatedStyle(() => {
-        const { pitch } = pose.value;
-        const focus = Math.max(0, 1 - Math.abs(index - position.value));
-        const bare = item.archiveState === 'streaming';
-        const yaw =
-            pose.value.yaw -
-            (bare || item.reveal ? 32 * morph.value * focus : 0);
-        const shift =
-            ((Math.cos((yaw * Math.PI) / 180) * width) / 2) *
-            (bare ? 1 : 1 - morph.value);
-        return {
-            transform: [
-                { translateX: -shift },
-                { perspective: width * 3.9 },
-                { rotateX: `${pitch}deg` },
-                { rotateY: `${yaw}deg` },
-            ],
-        };
-    });
-    const binding = useAnimatedStyle(() => ({
-        opacity: item.archiveState === 'streaming' ? 0 : morph.value,
-        transform: [
-            { perspective: width * 4 },
-            { rotateY: `${pose.value.yaw - 90}deg` },
-        ],
+    const face = useAnimatedStyle(() => ({
+        transform: [{ translateX: -width / 2 }],
     }));
     return (
         <Animated.View style={[styles.anchor, { width, height }, placement]}>
@@ -129,11 +132,6 @@ const StageCase = memo(function StageCaseView({
                     width={width}
                     light={light}
                 />
-            </Animated.View>
-            <Animated.View
-                style={[styles.binding, { left: -spine / 2 }, binding]}
-            >
-                <DiscSpine {...item} variant="showcase" width={width} />
             </Animated.View>
         </Animated.View>
     );
@@ -175,8 +173,11 @@ function DiscShowcaseStage({
     initialIndex = 0,
     onSelectItem,
     onActiveIndexChange,
+    onHaptic,
+    onMeasureOrigin,
 }: DiscShowcaseStageProps) {
     const { colors, typography } = useCouiTheme();
+    const stageRef = useRef<ViewInstance>(null);
     const count = items.length;
     const [index, setIndex] = useState(() =>
         clampIndex(Math.round(initialIndex), count),
@@ -199,6 +200,18 @@ function DiscShowcaseStage({
         position.value = clampIndex(Math.round(position.value), count);
     }, [count, position]);
     const change = useCallback((next: number) => setIndex(next), []);
+    const tick = useCallback(() => onHaptic?.('tick'), [onHaptic]);
+    useAnimatedReaction(
+        () => Math.round(position.value * 5),
+        (next, prev) => {
+            if (prev !== null && prev !== next) scheduleOnRN(tick);
+        },
+    );
+    const lastMode = useRef(mode);
+    useEffect(() => {
+        if (lastMode.current !== mode) onHaptic?.('click');
+        lastMode.current = mode;
+    }, [mode, onHaptic]);
     useAnimatedReaction(
         () => clampIndex(Math.round(position.value), count),
         (next, prev) => {
@@ -234,9 +247,21 @@ function DiscShowcaseStage({
     const select = useCallback(
         (i: number) => {
             const item = items[i];
-            if (item) onSelectItem?.(item);
+            if (!item) return;
+            const open = () => onSelectItem?.(item);
+            if (onMeasureOrigin && stageRef.current) {
+                stageRef.current.measureInWindow((x, y) => {
+                    onMeasureOrigin({
+                        x: x + (width - size) / 2,
+                        y: y + (height - discLayout(size).height) / 2,
+                        width: size,
+                        height: discLayout(size).height,
+                    });
+                    open();
+                });
+            } else open();
         },
-        [items, onSelectItem],
+        [items, onSelectItem, onMeasureOrigin, width, size, height],
     );
     const tap = useTapGesture({
         enabled: count > 0,
@@ -263,6 +288,8 @@ function DiscShowcaseStage({
         <View style={{ width, backgroundColor: colors.archiveCanvas }}>
             <GestureDetector gesture={gesture}>
                 <View
+                    ref={stageRef}
+                    collapsable={false}
                     style={[styles.stage, { width, height }]}
                     accessible
                     accessibilityRole="button"
@@ -288,37 +315,43 @@ function DiscShowcaseStage({
                 </View>
             </GestureDetector>
             <View style={styles.footer}>
-                <Pressable
-                    onPress={() => select(active)}
+                <Animated.View
+                    key={current.id}
+                    entering={FadeInDown.duration(180)}
                     style={styles.caption}
                 >
-                    <Text
-                        numberOfLines={1}
-                        allowFontScaling={false}
-                        style={[
-                            typography.editorialIndex,
-                            { color: colors.onSurfaceSecondary },
-                        ]}
+                    <Pressable
+                        onPress={() => select(active)}
+                        style={styles.caption}
                     >
-                        {[
-                            `${number(active + 1)} / ${number(count)}`,
-                            current.subtitle,
-                            current.format ?? current.year,
-                        ]
-                            .filter(Boolean)
-                            .join('  |  ')}
-                    </Text>
-                    <Text
-                        numberOfLines={1}
-                        allowFontScaling={false}
-                        style={[
-                            typography.editorialHero,
-                            { color: colors.onSurface },
-                        ]}
-                    >
-                        {current.title}
-                    </Text>
-                </Pressable>
+                        <Text
+                            numberOfLines={1}
+                            allowFontScaling={false}
+                            style={[
+                                typography.editorialIndex,
+                                { color: colors.onSurfaceSecondary },
+                            ]}
+                        >
+                            {[
+                                `${number(active + 1)} / ${number(count)}`,
+                                current.subtitle,
+                                current.format ?? current.year,
+                            ]
+                                .filter(Boolean)
+                                .join('  |  ')}
+                        </Text>
+                        <Text
+                            numberOfLines={1}
+                            allowFontScaling={false}
+                            style={[
+                                typography.editorialHero,
+                                { color: colors.onSurface },
+                            ]}
+                        >
+                            {current.title}
+                        </Text>
+                    </Pressable>
+                </Animated.View>
                 {[-1, 1].map(step => {
                     const target = active + step;
                     const item = items[target];

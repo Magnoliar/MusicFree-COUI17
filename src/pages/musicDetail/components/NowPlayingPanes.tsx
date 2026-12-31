@@ -57,7 +57,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen } from '@/components/layout/Screen';
 import { Tag } from '@/components/ui/Tag';
 import { Text } from '@/components/ui/Text';
+import { useTrackNasStatus } from '@/core/nasHoarder';
+import { usePlaybackRouteInfo } from '@/core/playbackRouter';
 import { useCurrentMusic } from '@/core/player';
+import { useIsFavorite } from '@/core/playlist';
 import { layout, space } from '@/design';
 import { useT } from '@/i18n';
 import { mediaKey } from '@/utils/media';
@@ -72,14 +75,15 @@ import {
 } from '../lib/layout';
 
 import { Backdrop } from './Backdrop';
+import { DiscHeroSurface, HeroFade } from './DiscHeroTransition';
 import { ImmersiveSystemBars } from './ImmersiveSystemBars';
 import { KeepScreenAwake } from './KeepScreenAwake';
 import { LyricView } from './LyricView';
 import { NowPlayingNav } from './NowPlayingNav';
 import { NOW_PLAYING_TOOLS_MENU } from './NowPlayingToolsMenu';
 import { PlayControls } from './PlayControls';
-import { PlayerCoverArt } from './PlayerCoverArt';
 import { Progress } from './Progress';
+import { TactileDeckStage } from './TactileDeckStage';
 
 import type { MusicItem } from '@/types';
 
@@ -87,6 +91,14 @@ export function NowPlayingPanes() {
     const insets = useSafeAreaInsets();
     const t = useT();
     const current = useCurrentMusic();
+    const nasStatus = useTrackNasStatus(current);
+    const routeInfo = usePlaybackRouteInfo();
+    const favorite = useIsFavorite(current ?? { platform: '', id: '' });
+    const archived =
+        favorite ||
+        nasStatus === 'in_nas' ||
+        Boolean(routeInfo?.inNasLibrary) ||
+        Boolean(current?.platform.toLowerCase().includes('navidrome'));
     const { width, height } = useWindowDimensions();
     // 顶栏无切换，位置值恒 0、不会被读到（NowPlayingNav 的下划线只在有切换时用）
     const navPosition = useSharedValue(0);
@@ -104,39 +116,43 @@ export function NowPlayingPanes() {
     const strip = sideForm === 'strip';
 
     return (
-        <Screen background="coverVeil" edges={[]}>
+        <Screen background="coverVeil" edges={[]} transparent>
             <KeepScreenAwake />
             <ImmersiveSystemBars />
-            <Backdrop artwork={artwork} />
+            <HeroFade background>
+                <Backdrop artwork={artwork} />
+            </HeroFade>
             <View
                 style={[
                     styles.content,
                     { paddingTop: insets.top, paddingBottom: insets.bottom },
                 ]}
             >
-                <NowPlayingNav
-                    position={navPosition}
-                    mode="cover"
-                    onModeChange={noop}
-                    showModeSwitch={false}
-                    compact
-                    trailing={NOW_PLAYING_TOOLS_MENU}
-                    // 标题挤不进右栏时改放顶栏中段（无切换，那一段本来是空占位）：
-                    // 否则当前曲目在整页上无处可见，读屏也无从得知在放什么
-                    middle={
-                        showIdentity ? undefined : (
-                            <Text
-                                size="md"
-                                weight="medium"
-                                color="coverText"
-                                numberOfLines={1}
-                                style={styles.navTitle}
-                            >
-                                {title}
-                            </Text>
-                        )
-                    }
-                />
+                <HeroFade>
+                    <NowPlayingNav
+                        position={navPosition}
+                        mode="cover"
+                        onModeChange={noop}
+                        showModeSwitch={false}
+                        compact
+                        trailing={NOW_PLAYING_TOOLS_MENU}
+                        // 标题挤不进右栏时改放顶栏中段（无切换，那一段本来是空占位）：
+                        // 否则当前曲目在整页上无处可见，读屏也无从得知在放什么
+                        middle={
+                            showIdentity ? undefined : (
+                                <Text
+                                    size="md"
+                                    weight="medium"
+                                    color="coverText"
+                                    numberOfLines={1}
+                                    style={styles.navTitle}
+                                >
+                                    {title}
+                                </Text>
+                            )
+                        }
+                    />
+                </HeroFade>
                 <View
                     style={[
                         styles.columns,
@@ -161,10 +177,19 @@ export function NowPlayingPanes() {
                                 { width: coverSize + 2 * leadPadding },
                             ]}
                         >
-                            <PlayerCoverArt
-                                artwork={artwork}
-                                size={coverSize}
-                            />
+                            <DiscHeroSurface
+                                width={coverSize}
+                                height={coverSize / (714 / 628)}
+                            >
+                                <TactileDeckStage
+                                    size={coverSize}
+                                    title={title}
+                                    artist={firstNonBlank(current?.artist)}
+                                    artwork={artwork}
+                                    trackKey={key}
+                                    archived={archived}
+                                />
+                            </DiscHeroSurface>
                             {/* 定高：与条带档那份同一个理由——Progress 的时间行没传
                                 lineHeight、真实高由各端原生字体度量定，钉成预算值才让
                                 「栏高够不够」是实测而非假设。钉住的是**布局占位**：

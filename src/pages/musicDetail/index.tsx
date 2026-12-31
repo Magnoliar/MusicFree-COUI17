@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StatusBar, StyleSheet, useWindowDimensions, View } from 'react-native';
 import PagerView, {
     type PagerViewOnPageScrollEvent,
     type PagerViewOnPageSelectedEvent,
@@ -7,7 +7,6 @@ import PagerView, {
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Screen } from '@/components/layout/Screen';
 import { config } from '@/core/config';
 import { useCurrentMusic } from '@/core/player';
 import { layout, space } from '@/design';
@@ -18,6 +17,7 @@ import { firstNonBlank } from '@/utils/text';
 
 import { Backdrop } from './components/Backdrop';
 import { CoverStage } from './components/CoverStage';
+import { DiscHeroTransition, HeroFade } from './components/DiscHeroTransition';
 import { KeepScreenAwake } from './components/KeepScreenAwake';
 import { LyricToggles } from './components/LyricToggles';
 import { LyricTools } from './components/LyricTools';
@@ -68,6 +68,14 @@ function navLeadingSpacer(width: number) {
  * - 平板横屏：封面与歌词并排（NowPlayingWide）
  */
 export default function MusicDetailScreen() {
+    return (
+        <DiscHeroTransition>
+            <MusicDetailContent />
+        </DiscHeroTransition>
+    );
+}
+
+function MusicDetailContent() {
     const layoutClass = useLayoutClass();
     // 每次进入按配置定初值（是「默认显示」不是「记住上次」）
     // 取快照而非订阅：设置页改动不该把正开着的页面顶回默认屏
@@ -195,28 +203,33 @@ function NowPlayingPager({
     };
 
     return (
-        <Screen background="coverVeil" edges={[]}>
+        <View style={styles.content}>
+            <StatusBar barStyle="light-content" />
             <KeepScreenAwake />
-            <Backdrop artwork={artwork} />
+            <HeroFade background>
+                <Backdrop artwork={artwork} />
+            </HeroFade>
             <View
                 style={[
                     styles.content,
                     { paddingTop: insets.top, paddingBottom: insets.bottom },
                 ]}
             >
-                <NowPlayingNav
-                    position={pagerPosition}
-                    mode={mode}
-                    onModeChange={setMode}
-                    compact={compact}
-                    trailing={compact ? NOW_PLAYING_TOOLS_MENU : undefined}
-                    leading={navLeadingSpacer(navLeading)}
-                    rowStyle={
-                        contentInset === undefined
-                            ? undefined
-                            : playerPortraitNavRowFor(contentInset)
-                    }
-                />
+                <HeroFade>
+                    <NowPlayingNav
+                        position={pagerPosition}
+                        mode={mode}
+                        onModeChange={setMode}
+                        compact={compact}
+                        trailing={compact ? NOW_PLAYING_TOOLS_MENU : undefined}
+                        leading={navLeadingSpacer(navLeading)}
+                        rowStyle={
+                            contentInset === undefined
+                                ? undefined
+                                : playerPortraitNavRowFor(contentInset)
+                        }
+                    />
+                </HeroFade>
                 <PagerView
                     ref={pagerRef}
                     style={styles.pager}
@@ -231,6 +244,7 @@ function NowPlayingPager({
                             title={title}
                             artist={firstNonBlank(current?.artist)}
                             platform={current?.platform}
+                            pagerPosition={pagerPosition}
                             onCoverPress={() => setMode('lyric')}
                         />
                     </View>
@@ -247,18 +261,20 @@ function NowPlayingPager({
                         {compact ? null : <LyricTools />}
                     </View>
                 </PagerView>
-                <View style={bottomStyle}>
-                    <Progress key={current ? mediaKey(current) : 'none'} />
-                    <PlayControls
-                        scale={compact ? 'compact' : 'regular'}
-                        lyricActive={mode === 'lyric'}
-                        onToggleLyric={() =>
-                            setMode(mode === 'cover' ? 'lyric' : 'cover')
-                        }
-                    />
-                </View>
+                <HeroFade order={2}>
+                    <View style={bottomStyle}>
+                        <Progress key={current ? mediaKey(current) : 'none'} />
+                        <PlayControls
+                            scale={compact ? 'compact' : 'regular'}
+                            lyricActive={mode === 'lyric'}
+                            onToggleLyric={() =>
+                                setMode(mode === 'cover' ? 'lyric' : 'cover')
+                            }
+                        />
+                    </View>
+                </HeroFade>
             </View>
-        </Screen>
+        </View>
     );
 }
 

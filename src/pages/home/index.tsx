@@ -6,7 +6,13 @@
 import { useNavigation } from '@react-navigation/native';
 import { BlurTargetView } from 'expo-blur';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
+import Animated, {
+    useAnimatedStyle,
+    useSharedValue,
+    withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Screen } from '@/components/layout/Screen';
@@ -21,6 +27,7 @@ import {
 } from '@/core/player';
 import { LOCAL_PLAYLIST_TITLE_MAX_LENGTH, playlist } from '@/core/playlist';
 import { useT } from '@/i18n';
+import { triggerHaptic } from '@/infra/haptics';
 import {
     CouiCircleButton,
     CouiFloatingNav,
@@ -39,6 +46,36 @@ import { showTextPromptPanel } from '@/widgets/overlays/TextPromptPanel';
 
 type MainTabKey = 'discover' | 'library' | 'me';
 
+function HomePane({
+    active,
+    children,
+}: {
+    active: boolean;
+    children: ReactNode;
+}) {
+    const progress = useSharedValue(active ? 1 : 0);
+    useEffect(() => {
+        progress.value = withSpring(active ? 1 : 0, {
+            damping: 26,
+            stiffness: 240,
+        });
+    }, [active, progress]);
+    const style = useAnimatedStyle(() => ({
+        opacity: progress.value,
+        transform: [{ translateX: (1 - progress.value) * 22 }],
+    }));
+    return (
+        <Animated.View
+            pointerEvents={active ? 'auto' : 'none'}
+            accessibilityElementsHidden={!active}
+            importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+            style={[StyleSheet.absoluteFill, style]}
+        >
+            {children}
+        </Animated.View>
+    );
+}
+
 /** 旗舰级 ColorOS 17 / COBO 常驻三标签主页 */
 export default function HomeScreen() {
     const t = useT();
@@ -49,6 +86,9 @@ export default function HomeScreen() {
     const [activeTab, setActiveTab] = useState<MainTabKey>(
         () => config.get('interface.defaultHomeTab') ?? 'discover',
     );
+    const [visited, setVisited] = useState(
+        () => new Set<MainTabKey>([activeTab]),
+    );
     const [dockCollapsed, setDockCollapsed] = useState(false);
     const [customizeOpen, setCustomizeOpen] = useState(false);
 
@@ -57,6 +97,8 @@ export default function HomeScreen() {
     const contentBlurTarget = useRef<ViewInstance | null>(null);
 
     const handleSelectTab = useCallback((next: MainTabKey) => {
+        triggerHaptic('click');
+        setVisited(old => (old.has(next) ? old : new Set([...old, next])));
         setActiveTab(next);
         setDockCollapsed(false);
     }, []);
@@ -71,7 +113,7 @@ export default function HomeScreen() {
                     const id = await playlist.createLocalPlaylist({
                         title: name.trim(),
                     });
-                    setActiveTab('library');
+                    handleSelectTab('library');
                     return { ok: true, result: id };
                 } catch {
                     showToast(t('feedback.operationFailed'), { type: 'error' });
@@ -79,7 +121,7 @@ export default function HomeScreen() {
                 }
             },
         });
-    }, [t]);
+    }, [t, handleSelectTab]);
 
     const openQuickPlusMenu = useCallback(() => {
         showActionSheetPanel({
@@ -249,26 +291,34 @@ export default function HomeScreen() {
                     { backgroundColor: colors.archiveCanvas },
                 ]}
             >
-                {activeTab === 'discover' ? (
-                    <HomeDiscoverPane
-                        topContentPad={topBarContentPad}
-                        bottomPad={contentBottomPad}
-                        onScrollCollapse={setDockCollapsed}
-                        customizeOpen={customizeOpen}
-                        onCloseCustomize={() => setCustomizeOpen(false)}
-                    />
-                ) : activeTab === 'library' ? (
-                    <HomeLibraryPane
-                        topContentPad={topBarContentPad}
-                        bottomPad={contentBottomPad}
-                        onScrollCollapse={setDockCollapsed}
-                    />
-                ) : (
-                    <HomeMePane
-                        topContentPad={topBarContentPad}
-                        bottomPad={contentBottomPad}
-                        onScrollCollapse={setDockCollapsed}
-                    />
+                {visited.has('discover') && (
+                    <HomePane active={activeTab === 'discover'}>
+                        <HomeDiscoverPane
+                            topContentPad={topBarContentPad}
+                            bottomPad={contentBottomPad}
+                            onScrollCollapse={setDockCollapsed}
+                            customizeOpen={customizeOpen}
+                            onCloseCustomize={() => setCustomizeOpen(false)}
+                        />
+                    </HomePane>
+                )}
+                {(visited.has('library') || activeTab === 'library') && (
+                    <HomePane active={activeTab === 'library'}>
+                        <HomeLibraryPane
+                            topContentPad={topBarContentPad}
+                            bottomPad={contentBottomPad}
+                            onScrollCollapse={setDockCollapsed}
+                        />
+                    </HomePane>
+                )}
+                {visited.has('me') && (
+                    <HomePane active={activeTab === 'me'}>
+                        <HomeMePane
+                            topContentPad={topBarContentPad}
+                            bottomPad={contentBottomPad}
+                            onScrollCollapse={setDockCollapsed}
+                        />
+                    </HomePane>
                 )}
             </BlurTargetView>
 

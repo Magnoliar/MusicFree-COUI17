@@ -1,6 +1,8 @@
 package `fun`.upup.musicfree.audio
 
 import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.exoplayer.source.ForwardingTimeline
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.FlagSet
@@ -40,13 +42,25 @@ class MusicFreeForwardingPlayer(
 ) : ForwardingPlayer(player) {
 
     override fun getAvailableCommands(): Player.Commands =
-        sessionCommands(super.getAvailableCommands())
+        availableCommands(super.getAvailableCommands())
 
     override fun isCommandAvailable(command: Int): Boolean = when (command) {
         in SKIP_COMMANDS -> true
         in HIDDEN_COMMANDS -> false
+        Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM -> isCurrentMediaItemSeekable
         else -> super.isCommandAvailable(command)
     }
+
+    private fun availableCommands(commands: Player.Commands): Player.Commands {
+        val result = sessionCommands(commands).buildUpon()
+        if (isCurrentMediaItemSeekable) result.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+        return result.build()
+    }
+
+    override fun isCurrentMediaItemSeekable(): Boolean =
+        super.isCurrentMediaItemSeekable() ||
+            (super.getCurrentMediaItem()?.mediaMetadata?.durationMs?.let { it > 0 } == true &&
+                !super.isCurrentMediaItemLive())
 
     /** 远程的准备 / 播放能否执行；返回 false 时丢弃该命令（外部点播失败后的短暂窗口） */
     var remotePlaybackGate: (() -> Boolean)? = null
@@ -68,10 +82,36 @@ class MusicFreeForwardingPlayer(
     /** 会话对外元数据的改写；须是当前状态的纯函数，getter 与发给监听者的变更才能同一口径 */
     var metadataDecorator: ((MediaMetadata) -> MediaMetadata)? = null
 
+    override fun getDuration(): Long {
+        val actual = super.getDuration()
+        return if (actual > 0) actual else super.getCurrentMediaItem()?.mediaMetadata?.durationMs
+            ?.takeIf { it > 0 } ?: actual
+    }
+
+    override fun getCurrentMediaItem(): MediaItem? = super.getCurrentMediaItem()?.let {
+        it.buildUpon().setMediaMetadata(mediaMetadata).build()
+    }
+
+    override fun getCurrentTimeline(): Timeline = sessionTimeline(super.getCurrentTimeline())
+
+    private fun sessionTimeline(timeline: Timeline): Timeline = object : ForwardingTimeline(timeline) {
+        override fun getWindow(index: Int, window: Timeline.Window, projectionUs: Long): Timeline.Window {
+            super.getWindow(index, window, projectionUs)
+            if (window.durationUs == C.TIME_UNSET) {
+                window.mediaItem.mediaMetadata.durationMs?.takeIf { it > 0 }?.let {
+                    window.durationUs = it * 1000
+                    if (!window.isLive) window.isSeekable = true
+                }
+            }
+            return window
+        }
+    }
+
     override fun getMediaMetadata(): MediaMetadata = decorate(super.getMediaMetadata())
 
     private fun decorate(metadata: MediaMetadata): MediaMetadata =
-        metadataDecorator?.invoke(metadata) ?: metadata
+        (metadataDecorator?.invoke(metadata) ?: metadata).buildUpon()
+            .setDurationMs(duration.takeIf { it > 0 }).build()
 
     /**
      * 外部监听者 → 包装实例。父类按身份（IdentityHashMap）登记与注销，remove 必须交回 add 时那一个实例
@@ -81,7 +121,7 @@ class MusicFreeForwardingPlayer(
     // 父类把底层播放器的事件原样转给监听者（MediaSession 据此通知控制器），这里补上与 getter 一致的上下首命令与元数据
     override fun addListener(listener: Player.Listener) {
         val wrapped = synchronized(sessionListeners) {
-            sessionListeners.getOrPut(listener) { SessionFacingListener(listener, ::decorate) }
+            sessionListeners.getOrPut(listener) { SessionFacingListener(listener, this) }
         }
         super.addListener(wrapped)
     }
@@ -162,18 +202,18 @@ class MusicFreeForwardingPlayer(
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     private class SessionFacingListener(
         private val delegate: Player.Listener,
-        private val decorate: (MediaMetadata) -> MediaMetadata,
+        private val owner: MusicFreeForwardingPlayer,
     ) : Player.Listener {
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) =
-            delegate.onAvailableCommandsChanged(sessionCommands(availableCommands))
+            delegate.onAvailableCommandsChanged(owner.availableCommands(availableCommands))
 
-        override fun onEvents(player: Player, events: Player.Events) = delegate.onEvents(player, events)
-        override fun onTimelineChanged(timeline: Timeline, reason: Int) = delegate.onTimelineChanged(timeline, reason)
+        override fun onEvents(player: Player, events: Player.Events) = delegate.onEvents(owner, events)
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) = delegate.onTimelineChanged(owner.sessionTimeline(timeline), reason)
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) =
-            delegate.onMediaItemTransition(mediaItem, reason)
+            delegate.onMediaItemTransition(owner.currentMediaItem, reason)
         override fun onTracksChanged(tracks: Tracks) = delegate.onTracksChanged(tracks)
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) =
-            delegate.onMediaMetadataChanged(decorate(mediaMetadata))
+            delegate.onMediaMetadataChanged(owner.decorate(mediaMetadata))
         override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) =
             delegate.onPlaylistMetadataChanged(mediaMetadata)
         override fun onIsLoadingChanged(isLoading: Boolean) = delegate.onIsLoadingChanged(isLoading)

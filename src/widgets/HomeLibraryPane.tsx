@@ -2,7 +2,7 @@ import { useNavigation } from '@react-navigation/native';
 import { FlashList } from '@shopify/flash-list';
 import { useQuery } from '@tanstack/react-query';
 import { useAtomValue } from 'jotai';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import {
     Pressable,
     Text,
@@ -10,6 +10,12 @@ import {
     useWindowDimensions,
     StyleSheet,
 } from 'react-native';
+import Animated, {
+    useAnimatedStyle,
+    useSharedValue,
+    withTiming,
+    withSpring,
+} from 'react-native-reanimated';
 
 import { DiscJewelCase, DiscShowcaseStage } from '@/components/disc';
 import { showToast } from '@/components/overlay';
@@ -25,8 +31,10 @@ import {
 } from '@/core/playlist';
 import { layout, space } from '@/design';
 import { useT } from '@/i18n';
+import { setDiscHeroOrigin } from '@/infra/discHeroOrigin';
+import { triggerHaptic } from '@/infra/haptics';
 import { stash } from '@/infra/stash';
-import { useCouiTheme } from '@/theme/coui17';
+import { CouiSegmented, useCouiTheme } from '@/theme/coui17';
 import { mediaKey } from '@/utils/media';
 
 import { dailyArchiveAtom } from './HomeDiscoverPane';
@@ -68,6 +76,30 @@ function HomeLibraryPane({
     const [dimension, setDimension] = useState<'albums' | 'lists'>('albums');
     const [mode, setMode] = useState<'Shelf' | 'gallery' | 'list'>('Shelf');
     const [order, setOrder] = useState<'year' | 'artist' | 'recent'>('recent');
+    const [view, setView] = useState({ mode, dimension });
+    const appearance = useSharedValue(1);
+    useEffect(() => {
+        if (mode === view.mode && dimension === view.dimension) {
+            appearance.value = withSpring(1, { damping: 26, stiffness: 240 });
+            return;
+        }
+        appearance.value = withTiming(0, { duration: 100 });
+        const timer = setTimeout(() => {
+            setView({ mode, dimension });
+            appearance.value = withSpring(1, { damping: 26, stiffness: 240 });
+        }, 100);
+        return () => clearTimeout(timer);
+    }, [mode, dimension, view, appearance]);
+    const transition = useAnimatedStyle(() => ({
+        opacity: appearance.value,
+        transform: [{ translateY: (1 - appearance.value) * 12 }],
+    }));
+    const selectedRect = useRef<{
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    } | null>(null);
     const [library, setLibrary] = useState<MusicItem[]>([]);
     const { completedCount, tasks } = useNasHoarderQueue();
     const { data: nas } = useQuery({
@@ -92,7 +124,7 @@ function HomeLibraryPane({
     }, [local, t]);
     const entries = useMemo(() => {
         const cards: Entry[] = [];
-        if (dimension === 'lists') {
+        if (view.dimension === 'lists') {
             for (const p of local)
                 cards.push({
                     id: p.id,
@@ -176,11 +208,21 @@ function HomeLibraryPane({
                         added,
                         count: 0,
                         open: () =>
-                            player.playAll(songs).catch(() =>
-                                showToast(t('home.disc.failed'), {
-                                    type: 'error',
-                                }),
-                            ),
+                            player
+                                .playAll(songs)
+                                .then(() => {
+                                    if (selectedRect.current)
+                                        setDiscHeroOrigin({
+                                            ...selectedRect.current,
+                                            source: 'library',
+                                        });
+                                    navigation.navigate('MusicDetail');
+                                })
+                                .catch(() =>
+                                    showToast(t('home.disc.failed'), {
+                                        type: 'error',
+                                    }),
+                                ),
                     };
                     albums.set(id, entry);
                 }
@@ -200,7 +242,7 @@ function HomeLibraryPane({
                 : b.added - a.added,
         );
     }, [
-        dimension,
+        view.dimension,
         local,
         starred,
         library,
@@ -243,7 +285,7 @@ function HomeLibraryPane({
             </Text>
         </Pressable>
     );
-    const grid = mode === 'gallery';
+    const grid = view.mode === 'gallery';
     const row = {
         flexDirection: 'row',
         alignItems: 'center',
@@ -251,174 +293,221 @@ function HomeLibraryPane({
         paddingHorizontal: layout.screenGutter,
     } as const;
     return (
-        <FlashList
-            key={mode + dimension}
-            data={mode === 'Shelf' ? [] : entries}
-            numColumns={grid ? 2 : 1}
-            keyExtractor={item => item.id}
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-            contentContainerStyle={{
-                paddingTop: topContentPad,
-                paddingBottom: bottomPad,
-            }}
-            ListHeaderComponent={
-                <View>
-                    <LibraryQuickGrid
-                        favoriteCount={favorite?.musicCount ?? 0}
-                        historyCount={history.length}
-                        onOpenFavorite={() => {
-                            if (favorite)
-                                navigation.navigate('PlaylistDetail', {
-                                    id: favorite.id,
-                                });
-                        }}
-                    />
-                    <View style={[row, { flexWrap: 'wrap' }]}>
-                        {(['albums', 'lists'] as const).map(v =>
-                            tab(t(`home.disc.${v}`), dimension === v, () =>
-                                setDimension(v),
-                            ),
-                        )}
-                        <View style={{ flex: 1 }} />
-                        {(['Shelf', 'gallery', 'list'] as const).map(v =>
-                            tab(
-                                v === 'Shelf' ? v : t(`home.disc.${v}`),
-                                mode === v,
-                                () => setMode(v),
-                            ),
-                        )}
-                    </View>
-                    {mode === 'Shelf' && (
-                        <>
-                            <View style={[row, { flexWrap: 'wrap' }]}>
-                                {(['year', 'artist', 'recent'] as const).map(
-                                    v =>
+        <Animated.View style={[styles.content, transition]}>
+            <FlashList
+                key={grid ? 'grid' : 'rows'}
+                data={view.mode === 'Shelf' ? [] : entries}
+                numColumns={grid ? 2 : 1}
+                keyExtractor={item => item.id}
+                onScroll={handleScroll}
+                scrollEventThrottle={16}
+                contentContainerStyle={{
+                    paddingTop: topContentPad,
+                    paddingBottom: bottomPad,
+                }}
+                ListHeaderComponent={
+                    <View>
+                        <LibraryQuickGrid
+                            favoriteCount={favorite?.musicCount ?? 0}
+                            historyCount={history.length}
+                            onOpenFavorite={() => {
+                                if (favorite)
+                                    navigation.navigate('PlaylistDetail', {
+                                        id: favorite.id,
+                                    });
+                            }}
+                        />
+                        <View style={[row, { flexWrap: 'wrap' }]}>
+                            <CouiSegmented
+                                compact
+                                value={dimension}
+                                onChange={v => {
+                                    triggerHaptic('click');
+                                    setDimension(v);
+                                }}
+                                style={{ flex: 1 }}
+                                options={(['albums', 'lists'] as const).map(
+                                    value => ({
+                                        value,
+                                        label: t(`home.disc.${value}`),
+                                    }),
+                                )}
+                            />
+                            <CouiSegmented
+                                compact
+                                value={mode}
+                                onChange={v => {
+                                    triggerHaptic('click');
+                                    setMode(v);
+                                }}
+                                style={{ flex: 1 }}
+                                options={(
+                                    ['Shelf', 'gallery', 'list'] as const
+                                ).map(value => ({
+                                    value,
+                                    label:
+                                        value === 'Shelf'
+                                            ? value
+                                            : t(`home.disc.${value}`),
+                                }))}
+                            />
+                        </View>
+                        {view.mode === 'Shelf' && (
+                            <>
+                                <View style={[row, { flexWrap: 'wrap' }]}>
+                                    {(
+                                        ['year', 'artist', 'recent'] as const
+                                    ).map(v =>
                                         tab(
                                             t(`home.disc.${v}`),
                                             order === v,
                                             () => setOrder(v),
                                         ),
-                                )}
-                            </View>
-                            <DiscShowcaseStage
-                                key={
-                                    order +
-                                    (entries.length > 3 ? 'wide' : 'short')
-                                }
-                                initialIndex={entries.length > 3 ? 2 : 0}
-                                mode="shelf"
-                                width={width}
-                                height={width * 0.92}
-                                items={entries.map((item, i) => ({
-                                    id: item.id,
-                                    title: item.title,
-                                    subtitle: metadata(item),
-                                    artwork: item.artwork,
-                                    year:
-                                        order === 'artist'
-                                            ? (item.artist || item.title).slice(
-                                                  0,
-                                                  2,
-                                              )
-                                            : order === 'year'
-                                            ? item.year ?? '—'
-                                            : item.added
-                                            ? new Date(item.added)
-                                                  .toISOString()
-                                                  .slice(5, 10)
-                                            : i + 1,
-                                    format: '',
-                                    reveal: true,
-                                }))}
-                                onSelectItem={item =>
-                                    entries.find(x => x.id === item.id)?.open()
-                                }
-                            />
-                        </>
-                    )}
-                    {!entries.length && (
-                        <Text
-                            allowFontScaling={false}
-                            style={[
-                                typography.editorialIndex,
-                                {
-                                    padding: layout.screenGutter,
-                                    color: colors.onSurfaceSecondary,
-                                },
-                            ]}
-                        >
-                            {t('media.songCount', { count: 0 })}
-                        </Text>
-                    )}
-                </View>
-            }
-            renderItem={({ item, index }) => (
-                <Pressable
-                    onPress={item.open}
-                    style={[
-                        row,
-                        {
-                            flexDirection: grid ? 'column' : 'row',
-                            alignItems: grid ? 'flex-start' : 'center',
-                            paddingVertical: space.md,
-                            borderBottomWidth: grid
-                                ? 0
-                                : StyleSheet.hairlineWidth,
-                            borderColor: colors.archiveHairline,
-                        },
-                    ]}
-                >
-                    {grid ? (
-                        <DiscJewelCase
-                            width={width / 2 - layout.screenGutter * 2}
-                            title={item.title}
-                            subtitle={item.artist}
-                            artwork={item.artwork}
-                        />
-                    ) : (
-                        <Text
-                            allowFontScaling={false}
-                            style={[
-                                typography.editorialIndex,
-                                { color: colors.onSurfaceSecondary },
-                            ]}
-                        >
-                            {String(index + 1).padStart(2, '0')}
-                        </Text>
-                    )}
-                    <View
-                        style={{
-                            width: grid ? '100%' : undefined,
-                            flexShrink: 1,
-                        }}
-                    >
-                        <Text
-                            allowFontScaling={false}
-                            numberOfLines={1}
-                            style={[
-                                grid
-                                    ? typography.subtitle
-                                    : typography.editorialTrack,
-                                { color: colors.onSurface },
-                            ]}
-                        >
-                            {item.title}
-                        </Text>
-                        <Text
-                            allowFontScaling={false}
-                            numberOfLines={1}
-                            style={[
-                                typography.editorialMeta,
-                                { color: colors.onSurfaceSecondary },
-                            ]}
-                        >
-                            {metadata(item)}
-                        </Text>
+                                    )}
+                                </View>
+                                <DiscShowcaseStage
+                                    onHaptic={triggerHaptic}
+                                    onMeasureOrigin={rect =>
+                                        (selectedRect.current = rect)
+                                    }
+                                    key={
+                                        order +
+                                        (entries.length > 3 ? 'wide' : 'short')
+                                    }
+                                    initialIndex={entries.length > 3 ? 2 : 0}
+                                    mode="shelf"
+                                    width={width}
+                                    height={width * 0.92}
+                                    items={entries.map((item, i) => ({
+                                        id: item.id,
+                                        title: item.title,
+                                        subtitle: metadata(item),
+                                        artwork: item.artwork,
+                                        year:
+                                            order === 'artist'
+                                                ? (
+                                                      item.artist || item.title
+                                                  ).slice(0, 2)
+                                                : order === 'year'
+                                                ? item.year ?? '—'
+                                                : item.added
+                                                ? new Date(item.added)
+                                                      .toISOString()
+                                                      .slice(5, 10)
+                                                : i + 1,
+                                        format: '',
+                                        reveal: true,
+                                    }))}
+                                    onSelectItem={item =>
+                                        entries
+                                            .find(x => x.id === item.id)
+                                            ?.open()
+                                    }
+                                />
+                            </>
+                        )}
+                        {!entries.length && (
+                            <Text
+                                allowFontScaling={false}
+                                style={[
+                                    typography.editorialIndex,
+                                    {
+                                        padding: layout.screenGutter,
+                                        color: colors.onSurfaceSecondary,
+                                    },
+                                ]}
+                            >
+                                {t('media.songCount', { count: 0 })}
+                            </Text>
+                        )}
                     </View>
-                </Pressable>
-            )}
-        />
+                }
+                renderItem={({ item, index }) => (
+                    <Pressable
+                        onPress={event => {
+                            const target = event.currentTarget;
+                            if (typeof target === 'number' || !grid) {
+                                selectedRect.current = null;
+                                item.open();
+                                return;
+                            }
+                            target.measureInWindow((x, y, cardWidth) => {
+                                const discWidth =
+                                    width / 2 - layout.screenGutter * 2;
+                                selectedRect.current = {
+                                    x,
+                                    y: y + space.md,
+                                    width: Math.min(cardWidth, discWidth),
+                                    height: discWidth / (714 / 628),
+                                };
+                                item.open();
+                            });
+                        }}
+                        style={[
+                            row,
+                            {
+                                flexDirection: grid ? 'column' : 'row',
+                                alignItems: grid ? 'flex-start' : 'center',
+                                paddingVertical: space.md,
+                                borderBottomWidth: grid
+                                    ? 0
+                                    : StyleSheet.hairlineWidth,
+                                borderColor: colors.archiveHairline,
+                            },
+                        ]}
+                    >
+                        {grid ? (
+                            <DiscJewelCase
+                                width={width / 2 - layout.screenGutter * 2}
+                                title={item.title}
+                                subtitle={item.artist}
+                                artwork={item.artwork}
+                            />
+                        ) : (
+                            <Text
+                                allowFontScaling={false}
+                                style={[
+                                    typography.editorialIndex,
+                                    { color: colors.onSurfaceSecondary },
+                                ]}
+                            >
+                                {String(index + 1).padStart(2, '0')}
+                            </Text>
+                        )}
+                        <View
+                            style={{
+                                width: grid ? '100%' : undefined,
+                                flexShrink: 1,
+                            }}
+                        >
+                            <Text
+                                allowFontScaling={false}
+                                numberOfLines={1}
+                                style={[
+                                    grid
+                                        ? typography.subtitle
+                                        : typography.editorialTrack,
+                                    { color: colors.onSurface },
+                                ]}
+                            >
+                                {item.title}
+                            </Text>
+                            <Text
+                                allowFontScaling={false}
+                                numberOfLines={1}
+                                style={[
+                                    typography.editorialMeta,
+                                    { color: colors.onSurfaceSecondary },
+                                ]}
+                            >
+                                {metadata(item)}
+                            </Text>
+                        </View>
+                    </Pressable>
+                )}
+            />
+        </Animated.View>
     );
 }
+const styles = StyleSheet.create({ content: { flex: 1 } });
 export { HomeLibraryPane };

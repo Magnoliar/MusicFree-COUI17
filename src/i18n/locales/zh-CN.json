@@ -1589,9 +1589,9 @@
             "floatingLyricSettings": "悬浮歌词设置"
         },
         "car": {
-            "section": "车机与蓝牙",
-            "showLyric": "显示歌词",
-            "showLyricHint": "开启后，车机、蓝牙设备、锁屏和播放通知会用当前这句歌词替代歌名，第二行显示「歌名 - 歌手」。"
+            "section": "状态栏与车载歌词",
+            "showLyric": "状态栏与会话歌词",
+            "showLyricHint": "开启后向支持的状态栏推送当前歌词，并在车机、蓝牙、锁屏和播放通知中显示。暂停或无歌词时恢复歌名。"
         },
         "playlist": {
             "section": "歌单与历史",

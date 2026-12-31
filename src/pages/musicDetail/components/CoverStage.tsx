@@ -29,8 +29,11 @@ import {
 } from '@/theme/coui17';
 import { showMusicItemOptionsPanel } from '@/widgets/overlays/MusicItemOptionsPanel';
 
+import { DiscHeroSurface, HeroFade } from './DiscHeroTransition';
 import { PlayerCoverArt } from './PlayerCoverArt';
 import { TactileDeckStage, type TactileVisualMode } from './TactileDeckStage';
+
+import type { SharedValue } from 'react-native-reanimated';
 
 interface CoverStageProps {
     artwork?: string;
@@ -38,6 +41,7 @@ interface CoverStageProps {
     artist?: string;
     platform?: string;
     maxSize?: number;
+    pagerPosition?: SharedValue<number>;
     onCoverPress?: () => void;
 }
 
@@ -57,6 +61,7 @@ export const CoverStage = memo(function CoverStageBase({
     artist,
     platform,
     maxSize,
+    pagerPosition,
     onCoverPress,
 }: CoverStageProps) {
     const { colors } = useCouiTheme();
@@ -124,151 +129,171 @@ export const CoverStage = memo(function CoverStageBase({
     return (
         <View style={styles.wrap}>
             <View style={styles.artArea} onLayout={onArtLayout}>
-                {visualMode === 'cover' ? (
-                    <Pressable onPress={onCoverPress}>
-                        <PlayerCoverArt artwork={artwork} size={size} />
-                    </Pressable>
-                ) : size > 0 ? (
-                    <TactileDeckStage
-                        key={JSON.stringify([current?.platform, current?.id])}
-                        {...{ artwork, title, artist, size, onCoverPress }}
-                        archived={inNas || isFav}
-                    />
+                {size > 0 ? (
+                    <DiscHeroSurface
+                        width={size}
+                        height={size / (714 / 628)}
+                        pagerPosition={pagerPosition}
+                    >
+                        {visualMode === 'cover' ? (
+                            <Pressable onPress={onCoverPress}>
+                                <PlayerCoverArt artwork={artwork} size={size} />
+                            </Pressable>
+                        ) : size > 0 ? (
+                            <TactileDeckStage
+                                {...{
+                                    artwork,
+                                    title,
+                                    artist,
+                                    size,
+                                    onCoverPress,
+                                }}
+                                archived={inNas || isFav}
+                                trackKey={JSON.stringify([
+                                    current?.platform,
+                                    current?.id,
+                                ])}
+                            />
+                        ) : null}
+                    </DiscHeroSurface>
                 ) : null}
             </View>
 
-            <View style={styles.meta}>
-                <View style={styles.metaTopRow}>
-                    <View style={styles.titleCol}>
-                        <Text
-                            size="2xl"
-                            weight="bold"
-                            color="coverText"
-                            lineHeight="tight"
-                            numberOfLines={1}
-                        >
-                            {title}
-                        </Text>
-                        <View style={styles.subline}>
-                            {current ? (
+            <HeroFade order={1}>
+                <View style={styles.meta}>
+                    <View style={styles.metaTopRow}>
+                        <View style={styles.titleCol}>
+                            <Text
+                                size="2xl"
+                                weight="bold"
+                                color="coverText"
+                                lineHeight="tight"
+                                numberOfLines={1}
+                            >
+                                {title}
+                            </Text>
+                            <View style={styles.subline}>
+                                {current ? (
+                                    <Pressable
+                                        onPress={handleQuickHoard}
+                                        hitSlop={8}
+                                        accessibilityLabel={
+                                            inNas ? '曲库已有' : '存入 NAS 曲库'
+                                        }
+                                        style={styles.originBtn}
+                                    >
+                                        {inNas ? (
+                                            <Icon
+                                                name="database"
+                                                size={12}
+                                                color="coverText"
+                                            />
+                                        ) : (
+                                            <View
+                                                style={[
+                                                    styles.newDot,
+                                                    {
+                                                        backgroundColor:
+                                                            colors.archiveSpinePaper,
+                                                    },
+                                                ]}
+                                            />
+                                        )}
+                                    </Pressable>
+                                ) : null}
+                                {artist ? (
+                                    <Text
+                                        size="md"
+                                        color="coverTextSecondary"
+                                        lineHeight="tight"
+                                        numberOfLines={1}
+                                        style={styles.artist}
+                                    >
+                                        {artist}
+                                    </Text>
+                                ) : null}
+                                {qualityBadge ? (
+                                    <Pressable
+                                        onPress={() =>
+                                            setRouteSheetVisible(true)
+                                        }
+                                        hitSlop={8}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`切换音源路线 ${qualityBadge}`}
+                                    >
+                                        <RNText style={styles.qualityMicro}>
+                                            {qualityBadge}
+                                        </RNText>
+                                    </Pressable>
+                                ) : null}
+                            </View>
+                        </View>
+
+                        {current ? (
+                            <View style={styles.metaCircleActions}>
                                 <Pressable
-                                    onPress={handleQuickHoard}
+                                    onPress={cycleVisualMode}
+                                    hitSlop={8}
+                                    accessibilityLabel={t(
+                                        'musicDetail.a11y.visual',
+                                    )}
+                                    style={styles.metaIconBtn}
+                                >
+                                    <Icon
+                                        name="disc-3"
+                                        size="md"
+                                        color={
+                                            visualMode === 'cover'
+                                                ? 'coverTextSecondary'
+                                                : 'coverText'
+                                        }
+                                    />
+                                </Pressable>
+                                <Pressable
+                                    onPress={() => {
+                                        playlist
+                                            .toggleFavorite(current)
+                                            .catch(() => {
+                                                showToast('收藏操作失败', {
+                                                    type: 'error',
+                                                });
+                                            });
+                                    }}
                                     hitSlop={8}
                                     accessibilityLabel={
-                                        inNas ? '曲库已有' : '存入 NAS 曲库'
+                                        isFav ? '取消红心收藏' : '红心收藏'
                                     }
-                                    style={styles.originBtn}
+                                    style={styles.metaIconBtn}
                                 >
-                                    {inNas ? (
-                                        <Icon
-                                            name="database"
-                                            size={12}
-                                            color="coverText"
-                                        />
-                                    ) : (
-                                        <View
-                                            style={[
-                                                styles.newDot,
-                                                {
-                                                    backgroundColor:
-                                                        colors.archiveSpinePaper,
-                                                },
-                                            ]}
-                                        />
-                                    )}
+                                    <Icon
+                                        name={isFav ? 'heart-filled' : 'heart'}
+                                        size="md"
+                                        color={isFav ? 'danger' : 'coverText'}
+                                    />
                                 </Pressable>
-                            ) : null}
-                            {artist ? (
-                                <Text
-                                    size="md"
-                                    color="coverTextSecondary"
-                                    lineHeight="tight"
-                                    numberOfLines={1}
-                                    style={styles.artist}
-                                >
-                                    {artist}
-                                </Text>
-                            ) : null}
-                            {qualityBadge ? (
                                 <Pressable
-                                    onPress={() => setRouteSheetVisible(true)}
-                                    hitSlop={8}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={`切换音源路线 ${qualityBadge}`}
-                                >
-                                    <RNText style={styles.qualityMicro}>
-                                        {qualityBadge}
-                                    </RNText>
-                                </Pressable>
-                            ) : null}
-                        </View>
-                    </View>
-
-                    {current ? (
-                        <View style={styles.metaCircleActions}>
-                            <Pressable
-                                onPress={cycleVisualMode}
-                                hitSlop={8}
-                                accessibilityLabel={t(
-                                    'musicDetail.a11y.visual',
-                                )}
-                                style={styles.metaIconBtn}
-                            >
-                                <Icon
-                                    name="disc-3"
-                                    size="md"
-                                    color={
-                                        visualMode === 'cover'
-                                            ? 'coverTextSecondary'
-                                            : 'coverText'
+                                    onPress={() =>
+                                        showMusicItemOptionsPanel({
+                                            item: current,
+                                            source: { kind: 'generic' },
+                                            showPlaybackRate: true,
+                                        })
                                     }
-                                />
-                            </Pressable>
-                            <Pressable
-                                onPress={() => {
-                                    playlist
-                                        .toggleFavorite(current)
-                                        .catch(() => {
-                                            showToast('收藏操作失败', {
-                                                type: 'error',
-                                            });
-                                        });
-                                }}
-                                hitSlop={8}
-                                accessibilityLabel={
-                                    isFav ? '取消红心收藏' : '红心收藏'
-                                }
-                                style={styles.metaIconBtn}
-                            >
-                                <Icon
-                                    name={isFav ? 'heart-filled' : 'heart'}
-                                    size="md"
-                                    color={isFav ? 'danger' : 'coverText'}
-                                />
-                            </Pressable>
-                            <Pressable
-                                onPress={() =>
-                                    showMusicItemOptionsPanel({
-                                        item: current,
-                                        source: { kind: 'generic' },
-                                        showPlaybackRate: true,
-                                    })
-                                }
-                                hitSlop={8}
-                                accessibilityLabel="曲目更多选项"
-                                style={styles.metaIconBtn}
-                            >
-                                <Icon
-                                    name="ellipsis-vertical"
-                                    size="md"
-                                    color="coverText"
-                                />
-                            </Pressable>
-                        </View>
-                    ) : null}
+                                    hitSlop={8}
+                                    accessibilityLabel="曲目更多选项"
+                                    style={styles.metaIconBtn}
+                                >
+                                    <Icon
+                                        name="ellipsis-vertical"
+                                        size="md"
+                                        color="coverText"
+                                    />
+                                </Pressable>
+                            </View>
+                        ) : null}
+                    </View>
                 </View>
-            </View>
-
+            </HeroFade>
             <CouiSheet
                 visible={routeSheetVisible}
                 title="音源路线"

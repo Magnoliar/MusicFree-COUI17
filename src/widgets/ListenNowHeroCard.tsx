@@ -1,4 +1,5 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { View, Text, Pressable, useWindowDimensions } from 'react-native';
 
 import { DiscShowcaseStage, type DiscShowcaseItem } from '@/components/disc';
@@ -14,6 +15,8 @@ import { player } from '@/core/player';
 import { playlist, useIsFavorite } from '@/core/playlist';
 import { layout, space } from '@/design';
 import { useT } from '@/i18n';
+import { setDiscHeroOrigin } from '@/infra/discHeroOrigin';
+import { triggerHaptic } from '@/infra/haptics';
 import { useCouiTheme } from '@/theme/coui17';
 import { mediaKey } from '@/utils/media';
 
@@ -44,6 +47,13 @@ function ListenNowHeroCard({
     refreshing: boolean;
     onRefresh: () => void;
 }) {
+    const navigation = useNavigation();
+    const selectedRect = useRef<{
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    } | null>(null);
     const history = useHistory();
     const { width } = useWindowDimensions();
     const { colors, typography } = useCouiTheme();
@@ -167,6 +177,8 @@ function ListenNowHeroCard({
                 ))}
             </View>
             <DiscShowcaseStage
+                onHaptic={triggerHaptic}
+                onMeasureOrigin={rect => (selectedRect.current = rect)}
                 items={items}
                 mode={mode}
                 width={width}
@@ -175,7 +187,19 @@ function ListenNowHeroCard({
                 onActiveIndexChange={setIndex}
                 onSelectItem={item => {
                     const song = songs.find(x => mediaKey(x) === item.id);
-                    if (song) play(song);
+                    if (song) {
+                        player
+                            .replaceQueueAndPlay(song, songs)
+                            .then(() => {
+                                if (selectedRect.current)
+                                    setDiscHeroOrigin({
+                                        ...selectedRect.current,
+                                        source: mode,
+                                    });
+                                navigation.navigate('MusicDetail');
+                            })
+                            .catch(fail);
+                    }
                 }}
             />
             <View

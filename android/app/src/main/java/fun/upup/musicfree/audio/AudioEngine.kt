@@ -603,7 +603,7 @@ object AudioEngine {
         p.currentMediaItem?.let { cur ->
             p.replaceMediaItem(
                 0,
-                cur.buildUpon().setMediaMetadata(buildMeta(item.title, item.artist, item.artwork)).build(),
+                cur.buildUpon().setMediaMetadata(buildMeta(item.title, item.artist, item.artwork, item.duration)).build(),
             )
         }
         nextSource?.let { p.addMediaSource(it) } // 挂新次曲槽
@@ -725,7 +725,7 @@ object AudioEngine {
         // 身份校验：传入 platform+id 与当前曲不一致(已切走)则丢弃，避免把旧曲 meta 贴到新曲通知
         val current = slots.firstOrNull() ?: return@runOnMain
         if (platform != current.platform || id != current.id) return@runOnMain
-        val next = cur.buildUpon().setMediaMetadata(buildMeta(title, artist, artwork)).build()
+        val next = cur.buildUpon().setMediaMetadata(buildMeta(title, artist, artwork, cur.mediaMetadata.durationMs?.div(1000.0))).build()
         p.replaceMediaItem(p.currentMediaItemIndex, next)
     }
 
@@ -1088,10 +1088,11 @@ object AudioEngine {
     private val placeholderFgDark = 0xFFAAAAAA.toInt()
     private var placeholderCache: Pair<Boolean, Bitmap>? = null
 
-    private fun buildMeta(title: String?, artist: String?, artwork: String?): MediaMetadata =
+    private fun buildMeta(title: String?, artist: String?, artwork: String?, duration: Double? = null): MediaMetadata =
         MediaMetadata.Builder()
             .setTitle(title)
             .setArtist(artist)
+            .setDurationMs(duration?.takeIf { it.isFinite() && it > 0 }?.times(1000)?.toLong())
             .apply { if (!artwork.isNullOrBlank()) setArtworkUri(Uri.parse(artwork)) }
             .build()
 
@@ -1213,7 +1214,7 @@ object AudioEngine {
         val placeholder = MediaItem.Builder()
             .setUri("$PLACEHOLDER_PREFIX${Uri.encode(item.cacheKey)}")
             .setTag(item.slotId) // 绑定 load occurrence 号，onError/currentMediaItem 按它精确归属
-            .setMediaMetadata(buildMeta(item.title, item.artist, item.artwork))
+            .setMediaMetadata(buildMeta(item.title, item.artist, item.artwork, item.duration))
         // 类型不靠 URI 推断（占位 URI 无扩展名），按 streamType 显式选工厂，都包同一 resolving
         return when (item.streamType) {
             null, "progressive" ->
