@@ -55,7 +55,8 @@ function createUI(actions) {
       document.querySelectorAll('[data-library]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.library===state.libraryKind)));
       document.querySelectorAll('[data-sort]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.sort===state.scaleSort)));
       $('#index').textContent=String(state.active+1).padStart(2,'0');$('#total').textContent=String(state.count).padStart(2,'0');
-      $('#artist').textContent=item.artist;$('#catalog').textContent=item.id.toUpperCase();$('#year').textContent=item.year;
+      const idxText=`${String(state.active+1).padStart(2,'0')} / ${String(state.count).padStart(2,'0')}`;
+      $('#artist').textContent=item.artist;$('#catalog').textContent=item.quality||item.format||idxText;$('#year').textContent=item.year;
       $('#album').textContent=item.title;$('#album').classList.toggle('long',item.title.length>16);
       $('#player-title').textContent=item.title;$('#player-artist').textContent=`${item.artist} / ${item.year}`;
       $('#duration').textContent=time(item.duration);$('#route').textContent=item.quality||item.format||'在线';

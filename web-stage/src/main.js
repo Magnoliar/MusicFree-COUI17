@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import { demoItems } from './artwork.js';
 import glb from './assets/jewel_case.glb';
-import { studio, depthOfField } from './optics.js';
+import { studio } from './optics.js';
 import { createRecordFactory } from './records.js';
 import { createUI } from './ui.js';
 
@@ -79,6 +79,13 @@ function setItems(next){
     return {...o,palette:o.palette||'blue',year:o.year||2026,
       duration:Number(o.duration)>0?Number(o.duration):240,format:o.format||'FLAC'};
   });
+  // 幂等保护：同批次 ID 列表原地更新元数据，绝不销毁重建 3D 场景或打断用户滑动
+  if(records.length===normalized.length&&normalized.every((o,i)=>items[i]?.id===o.id)){
+    items=normalized;
+    records.forEach((r,i)=>{r.item=items[i];});
+    sync();
+    return;
+  }
   records.forEach(r=>r.dispose());items=normalized;
   records=items.map((o,i)=>{const r=makeRecord(o,i);scene.add(r.root);return r;});
   state.count=items.length;state.active=clamp(state.active,0,items.length-1);
@@ -115,10 +122,9 @@ const bridge={setMode,setTheme,setPlayerView,setActiveIndex,setPlaying,setItems,
 };
 window.DiscStageBridge=bridge;
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
 renderer.outputColorSpace=THREE.SRGBColorSpace;
-renderer.transmissionResolutionScale=.45;
 const scene=new THREE.Scene();scene.background=new THREE.Color('#000000');
 const camera=new THREE.PerspectiveCamera(35,1,.1,70);camera.position.set(0,.25,11);
 const environment=studio(renderer);scene.environment=environment.texture;scene.environmentIntensity=1.0;
@@ -126,10 +132,8 @@ scene.add(new THREE.AmbientLight('#e2e8ee',.65));
 const key=new THREE.DirectionalLight('#ffffff',1.1);key.position.set(-4,6,9);scene.add(key);
 const fill=new THREE.DirectionalLight('#c6d9fc',.45);fill.position.set(5,1,6);scene.add(fill);
 const lower=new THREE.DirectionalLight('#ffffff',.35);lower.position.set(-2,-5,4);scene.add(lower);
-const post=depthOfField(renderer,scene,camera);
 function resize(){
   const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
-  post.resize(Math.round(w*renderer.getPixelRatio()),Math.round(h*renderer.getPixelRatio()));
 }
 addEventListener('resize',resize);resize();
 addEventListener('error',e=>{errors.push(e.message);emit('error',{message:e.message});});
@@ -220,9 +224,9 @@ function spring(r,target,dt){
 }
 function animateRecord(r,i,dt,t){
   const d=i-state.scroll,selected=i===state.active,p=motion.player,s=motion.shelf;
-  const wave={x:d*.82,y:.65+Math.sin(d*.90)*.62-d*.18,z:-Math.abs(d)*.38,
-    rx:.06,ry:-.18-d*.21,rz:-.16+d*.19};
-  const shelf={x:d*.89+.02,y:.48,z:-Math.abs(d)*.82,
+  const wave={x:d*1.08,y:.68+Math.sin(d*.82)*.55-d*.14,z:-Math.abs(d)*.52,
+    rx:.06,ry:-.16-d*.22,rz:-.14+d*.17};
+  const shelf={x:d*.96+.02,y:.48,z:-Math.abs(d)*.82,
     rx:0,ry:Math.abs(d)<.1?1.43:(d<0?.91:-.91),rz:0};
   targetPosition.set(THREE.MathUtils.lerp(wave.x,shelf.x,s),
     THREE.MathUtils.lerp(wave.y,shelf.y,s),THREE.MathUtils.lerp(wave.z,shelf.z,s));
@@ -271,8 +275,9 @@ function animateRecord(r,i,dt,t){
     r.parts.SpineInsert.visible=archived;r.parts.SpineInsert.position.y=0;
   }
   r.parts.SpineInsert.scale.setScalar(caseScale);r.parts.CenterHub.visible=archived;
-  r.root.visible=playerMode?selected:(r.root.position.z>-14&&Math.abs(d)<9);
-  r.edges.forEach(edge=>{edge.material.opacity=state.theme==='light'?.20:.26;});
+  r.root.visible=playerMode?selected:(Math.abs(d)<=3.4);
+  const edgeAlpha=selected?(state.theme==='light'?.22:.28):(state.theme==='light'?.10:.14);
+  r.edges.forEach(edge=>{edge.material.opacity=edgeAlpha;});
 }
 function frame(ms){
   const dt=lastTime?Math.min((ms-lastTime)/1000,.065):.016;lastTime=ms;
@@ -296,7 +301,9 @@ function frame(ms){
     Math.abs(r.open-(isPlayer&&state.playerView!=='closed'?1:0))>.002||Math.abs(motion.lyrics-(state.mode==='lyrics'?1:0))>.002||Math.abs(motion.depth-state.backdropDepth)>.002;
   transitioning ||= records.some(record=>record.root.visible&&!record.settled);
   settledFrames=transitioning?0:settledFrames+1;
-  ui.draw(state,item());post.render(-viewPosition.z,scene.background,isPlayer?THREE.MathUtils.lerp(.3,2.2,motion.lyrics):1);
+  ui.draw(state,item());
+  // 移动端直接硬件渲染主场景保 60-120fps，跳过高带宽 16-tap 全屏后处理拷贝
+  renderer.render(scene,camera);
   frames++;animationId=requestAnimationFrame(frame);
 }
 

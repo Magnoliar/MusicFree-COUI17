@@ -4,16 +4,20 @@ import { createArtwork, scratches } from './artwork.js';
 import { discMaterial } from './optics.js';
 
 function createRecordFactory(template,renderer) {
-  const scratch=scratches();scratch.anisotropy=renderer.capabilities.getMaxAnisotropy();
-  const plastic=new THREE.MeshPhysicalMaterial({color:'#88979d',metalness:0,roughness:.035,
-    transmission:.98,transparent:true,opacity:.12,depthWrite:false,thickness:.0011,ior:1.58,clearcoat:.25,clearcoatRoughness:.035,
-    envMapIntensity:.28,bumpMap:scratch,bumpScale:.000007,side:THREE.FrontSide,
-    attenuationColor:'#6d858b',attenuationDistance:.2,
+  const scratch=scratches();scratch.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+  // 移动端禁用高开销 transmission 全屏二次渲染 Pass，改用高通透物理清漆折射材质保 60-120fps
+  const plastic=new THREE.MeshPhysicalMaterial({color:'#a9b8bf',metalness:.06,roughness:.045,
+    transparent:true,opacity:.11,depthWrite:false,ior:1.58,clearcoat:1.0,clearcoatRoughness:.03,
+    envMapIntensity:1.15,bumpMap:scratch,bumpScale:.000008,side:THREE.FrontSide,
   });
-  const rim=plastic.clone();rim.color.set('#1e292e');rim.transmission=.58;rim.opacity=.78;rim.roughness=.09;rim.envMapIntensity=.65;
-  const inner=new THREE.MeshPhysicalMaterial({color:'#859399',transmission:.88,ior:1.58,
-    roughness:.045,metalness:.2,thickness:.0012,side:THREE.FrontSide,envMapIntensity:.55});
-  const hub=new THREE.MeshStandardMaterial({color:'#212522',metalness:.23,roughness:.22});
+  const rim=new THREE.MeshPhysicalMaterial({color:'#232d33',metalness:.14,roughness:.10,
+    transparent:true,opacity:.48,depthWrite:false,ior:1.58,clearcoat:.9,clearcoatRoughness:.04,
+    envMapIntensity:1.25,side:THREE.FrontSide,
+  });
+  const inner=new THREE.MeshPhysicalMaterial({color:'#98a6ad',metalness:.25,roughness:.06,
+    transparent:true,opacity:.46,depthWrite:false,ior:1.58,clearcoat:1.0,envMapIntensity:1.1,side:THREE.FrontSide,
+  });
+  const hub=new THREE.MeshStandardMaterial({color:'#1d2022',metalness:.25,roughness:.24});
   return (item,index)=>{
     const art=createArtwork(item,index),root=new THREE.Group(),model=template.clone(true);
     const material=discMaterial(art,index);model.scale.setScalar(20);root.add(model);
@@ -48,22 +52,27 @@ function createRecordFactory(template,renderer) {
     for(const name of ['DiscMesh','DiscInnerRing']){
       const mesh=parts[name];mesh.position.set(-.006,0,.0003);disc.add(mesh);
     }
-    // Molded reflective edge, an actual 3D line mesh, not a screen overlay.
+    // 仅给盒盖外棱保留克制折光边，避免多张叠加时透出杂乱灰网
     const edges=[];
-    for(const name of ['CaseTray','CaseLid']){
-      const edge=new THREE.LineSegments(new THREE.EdgesGeometry(parts[name].geometry,27),
-        new THREE.LineBasicMaterial({color:'#a6b5ba',transparent:true,opacity:.22,depthWrite:false}));
+    for(const name of ['CaseLid']){
+      const edge=new THREE.LineSegments(new THREE.EdgesGeometry(parts[name].geometry,36),
+        new THREE.LineBasicMaterial({color:'#a6b5ba',transparent:true,opacity:.20,depthWrite:false}));
       parts[name].add(edge);edges.push(edge);
     }
     async function updateArtwork(dataUri) {
       if(typeof dataUri!=='string'||!dataUri)return;
       const image=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=dataUri;});
-      const canvas=document.createElement('canvas');canvas.width=768;canvas.height=768;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0,768,768);
+      const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;const ctx=canvas.getContext('2d');
+      ctx.drawImage(image,0,0,512,512);
       const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.flipY=false;texture.anisotropy=4;
+      const old=art.cover;
       const coverMaterial=parts.FrontBooklet?.material;
-      if(coverMaterial?.map)coverMaterial.map.dispose();
       if(coverMaterial){coverMaterial.map=texture;coverMaterial.needsUpdate=true;}
+      // 同步刷新光盘主着色器 uArt，让真实专辑封面直接印在 120mm 彩虹光盘上
+      material.uniforms.uArt.value=texture;
+      material.uniformsNeedUpdate=true;
       art.cover=texture;
+      if(old&&old!==texture)old.dispose();
     }
     return {root,model,parts,disc,material,item,art,edges,open:0,eject:0,spin:0,press:1,updateArtwork,
       velocity:new THREE.Vector3(),position:new THREE.Vector3(),rotation:new THREE.Euler(),

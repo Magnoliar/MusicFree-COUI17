@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
@@ -55,78 +55,183 @@ function script(method: string, ...payload: unknown[]): string {
 const DiscWebStage = forwardRef<DiscStageBridgeRef, DiscWebStageProps>(
     function DiscWebStageView({ items, playback, onMessage }, ref) {
         const webView = useRef<WebView>(null);
+        const loadedRef = useRef(false);
         const lastPlaybackAt = useRef(0);
+        const lastLyricSig = useRef('');
         const playbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
         const insets = useSafeAreaInsets();
         const { isDark } = useCouiTheme();
 
+        const itemsRef = useRef(items);
+        itemsRef.current = items;
+        const playbackRef = useRef(playback);
+        playbackRef.current = playback;
+        const isDarkRef = useRef(isDark);
+        isDarkRef.current = isDark;
+        const insetsRef = useRef(insets);
+        insetsRef.current = insets;
+
         const inject = useCallback((method: string, ...payload: unknown[]) => {
+            if (!loadedRef.current) return;
             webView.current?.injectJavaScript(script(method, ...payload));
         }, []);
 
-        const injectPlayback = useCallback((value: DiscStagePlayback) => {
-            const now = Date.now();
-            const wait = 250 - (now - lastPlaybackAt.current);
-            if (wait <= 0) {
-                lastPlaybackAt.current = now;
-                inject('setPlayback', value);
-                return;
-            }
-            if (playbackTimer.current) clearTimeout(playbackTimer.current);
-            playbackTimer.current = setTimeout(() => {
-                lastPlaybackAt.current = Date.now();
-                inject('setPlayback', value);
-            }, wait);
-        }, [inject]);
+        const sendPlaybackPayload = useCallback(
+            (value: DiscStagePlayback, forceLyrics = false) => {
+                const trackId = value.track?.id ?? '';
+                const lyricLen = value.lyrics?.length ?? 0;
+                const sig = `${trackId}:${lyricLen}`;
+                const includeLyrics = forceLyrics || sig !== lastLyricSig.current;
+                if (includeLyrics) lastLyricSig.current = sig;
+                // 进度 tick 只传极轻量字段，避免每 250ms 重复序列化整首歌词数组堵塞 WebView 桥
+                const lite: DiscStagePlayback = includeLyrics
+                    ? value
+                    : {
+                          playing: value.playing,
+                          position: value.position,
+                          duration: value.duration,
+                          favorite: value.favorite,
+                          archived: value.archived,
+                          quality: value.quality,
+                          track: value.track,
+                          activeLyricIndex: value.activeLyricIndex,
+                      };
+                inject('setPlayback', lite);
+            },
+            [inject],
+        );
 
-        useImperativeHandle(ref, () => ({
-            setPlayback: value => injectPlayback(value),
-            setTheme: value => inject('setTheme', value),
-            setItems: value => inject('setItems', value),
-            setSpace: value => inject('setSpace', value),
-            setBackdropDepth: value => inject('setBackdropDepth', value),
-            triggerPressAndCase: () => inject('triggerPressAndCase'),
-        }), [inject, injectPlayback]);
+        const injectPlayback = useCallback(
+            (value: DiscStagePlayback) => {
+                const now = Date.now();
+                const wait = 300 - (now - lastPlaybackAt.current);
+                if (wait <= 0) {
+                    lastPlaybackAt.current = now;
+                    sendPlaybackPayload(value);
+                    return;
+                }
+                if (playbackTimer.current) clearTimeout(playbackTimer.current);
+                playbackTimer.current = setTimeout(() => {
+                    lastPlaybackAt.current = Date.now();
+                    sendPlaybackPayload(playbackRef.current);
+                }, wait);
+            },
+            [sendPlaybackPayload],
+        );
 
-        useEffect(() => () => {
-            if (playbackTimer.current) clearTimeout(playbackTimer.current);
-        }, []);
+        const pushArtworks = useCallback(
+            (list: DiscStageItem[]) => {
+                list.slice(0, 16).forEach(item => {
+                    if (!item.artwork) return;
+                    const cached = getCachedArtwork(item.id);
+                    if (cached) {
+                        inject('updateArtwork', item.id, cached);
+                        return;
+                    }
+                    prefetchArtwork(item).then(dataUri => {
+                        if (dataUri) inject('updateArtwork', item.id, dataUri);
+                    });
+                });
+            },
+            [inject],
+        );
+
+        useImperativeHandle(
+            ref,
+            () => ({
+                setPlayback: value => injectPlayback(value),
+                setTheme: value => inject('setTheme', value),
+                setItems: value => {
+                    inject('setItems', value);
+                    pushArtworks(value);
+                },
+                setSpace: value => inject('setSpace', value),
+                setBackdropDepth: value => inject('setBackdropDepth', value),
+                triggerPressAndCase: () => inject('triggerPressAndCase'),
+            }),
+            [inject, injectPlayback, pushArtworks],
+        );
+
+        useEffect(
+            () => () => {
+                if (playbackTimer.current) clearTimeout(playbackTimer.current);
+            },
+            [],
+        );
+
+        // 严格拆分 4 个独立副作用：只有唱片列表 ID 真正变化时才重建 3D 唱片，绝不随播放进度重造！
+        const itemsSignature = useMemo(
+            () => items.map(i => `${i.id}|${i.archiveState ?? ''}`).join(','),
+            [items],
+        );
 
         useEffect(() => {
-            if (!items.length) return;
+            if (!items.length || !loadedRef.current) return;
             inject('setItems', items);
-            injectPlayback(playback);
-            inject('setTheme', isDark ? 'dark' : 'light');
-            inject('setSafeArea', { top: insets.top, bottom: insets.bottom });
-            items.slice(0, 16).forEach(item => {
-                if (!item.artwork || getCachedArtwork(item.id)) return;
-                prefetchArtwork(item).then(dataUri => {
-                    if (dataUri) inject('updateArtwork', item.id, dataUri);
-                });
-            });
-        }, [insets.bottom, insets.top, inject, injectPlayback, isDark, items, playback]);
+            pushArtworks(items);
+            // eslint-disable-next-line react-hooks/exhaustive-deps
+        }, [itemsSignature, inject, pushArtworks]);
 
-        const onMessageEvent = useCallback((event: WebViewMessageEvent) => {
-            try {
-                const message = JSON.parse(event.nativeEvent.data) as {
-                    type: string;
-                    payload?: Record<string, unknown>;
-                };
-                if (message.type === 'haptic') {
-                    const style = String(message.payload?.style ?? message.payload?.kind ?? 'tick');
-                    triggerHaptic(style);
+        useEffect(() => {
+            if (!loadedRef.current) return;
+            injectPlayback(playback);
+        }, [playback, injectPlayback]);
+
+        useEffect(() => {
+            if (!loadedRef.current) return;
+            inject('setTheme', isDark ? 'dark' : 'light');
+        }, [isDark, inject]);
+
+        useEffect(() => {
+            if (!loadedRef.current) return;
+            inject('setSafeArea', { top: insets.top, bottom: insets.bottom });
+        }, [insets.bottom, insets.top, inject]);
+
+        const onMessageEvent = useCallback(
+            (event: WebViewMessageEvent) => {
+                try {
+                    const message = JSON.parse(event.nativeEvent.data) as {
+                        type: string;
+                        payload?: Record<string, unknown>;
+                    };
+                    if (message.type === 'haptic') {
+                        const style = String(
+                            message.payload?.style ??
+                                message.payload?.kind ??
+                                'tick',
+                        );
+                        triggerHaptic(style);
+                    }
+                    onMessage(message);
+                } catch {
+                    // WebView 载入期间的非协议消息直接丢弃。
                 }
-                onMessage(message);
-            } catch {
-                // WebView 载入期间的非协议消息直接丢弃。
+            },
+            [onMessage],
+        );
+
+        const handleLoadEnd = useCallback(() => {
+            loadedRef.current = true;
+            lastLyricSig.current = '';
+            inject('setTheme', isDarkRef.current ? 'dark' : 'light');
+            inject('setSafeArea', {
+                top: insetsRef.current.top,
+                bottom: insetsRef.current.bottom,
+            });
+            if (itemsRef.current.length) {
+                inject('setItems', itemsRef.current);
+                pushArtworks(itemsRef.current);
             }
-        }, [onMessage]);
+            sendPlaybackPayload(playbackRef.current, true);
+        }, [inject, pushArtworks, sendPlaybackPayload]);
 
         return (
             <View style={styles.root}>
                 <WebView
                     ref={webView}
-                    source={{ uri: 'file:///android_asset/disc-stage/index.html' }}
+                    source={{
+                        uri: 'file:///android_asset/disc-stage/index.html',
+                    }}
                     originWhitelist={['*']}
                     javaScriptEnabled
                     domStorageEnabled
@@ -140,12 +245,7 @@ const DiscWebStage = forwardRef<DiscStageBridgeRef, DiscWebStageProps>(
                     showsVerticalScrollIndicator={false}
                     mixedContentMode="always"
                     onMessage={onMessageEvent}
-                    onLoadEnd={() => {
-                        if (items.length) inject('setItems', items);
-                        injectPlayback(playback);
-                        inject('setTheme', isDark ? 'dark' : 'light');
-                        inject('setSafeArea', { top: insets.top, bottom: insets.bottom });
-                    }}
+                    onLoadEnd={handleLoadEnd}
                     style={styles.webView}
                 />
             </View>

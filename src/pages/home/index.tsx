@@ -1,6 +1,6 @@
 import { useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, StatusBar, StyleSheet, View } from 'react-native';
 
 import { showToast } from '@/components/overlay';
 import { useHistory } from '@/core/history';
@@ -14,7 +14,7 @@ import {
     type DailyRecommendResponse,
 } from '@/core/nasRecommendClient';
 import { usePlaybackRouteInfo , setPlaybackPriorityStrategy } from '@/core/playbackRouter';
-import { player, useCurrentMusic, usePlaybackState, useProgress } from '@/core/player';
+import { PlaybackState, player, useCurrentMusic, usePlaybackState, useProgress } from '@/core/player';
 import { playlist, useIsFavorite, useLocalPlaylists, useStarredPlaylists } from '@/core/playlist';
 import { recommendFeedbackTracker } from '@/core/recommendFeedbackTracker';
 import { useCouiTheme } from '@/theme/coui17';
@@ -98,7 +98,7 @@ export default function HomeScreen() {
     }, [history, localPlaylists, playableRecommendations, space, starredPlaylists]);
 
     const playback = useMemo(() => ({
-        playing: playbackState === 'playing',
+        playing: playbackState === PlaybackState.Playing,
         position: progress.position,
         duration: progress.duration || current?.duration || 0,
         favorite: isFavorite,
@@ -197,7 +197,17 @@ export default function HomeScreen() {
     }, [drawerVisible]);
 
     return (
-        <View style={styles.root}>
+        <View
+            style={[
+                styles.root,
+                { backgroundColor: isDark ? '#000000' : '#ffffff' },
+            ]}
+        >
+            <StatusBar
+                barStyle={isDark ? 'light-content' : 'dark-content'}
+                translucent
+                backgroundColor="transparent"
+            />
             <DiscWebStage ref={stageRef} items={stageItems} playback={playback} onMessage={onStageMessage} />
             <DiscHomeDrawer
                 visible={drawerVisible}
