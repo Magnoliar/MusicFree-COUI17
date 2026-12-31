@@ -205,8 +205,6 @@ export default function HomeScreen() {
         >
             <StatusBar
                 barStyle={isDark ? 'light-content' : 'dark-content'}
-                translucent
-                backgroundColor="transparent"
             />
             <DiscWebStage ref={stageRef} items={stageItems} playback={playback} onMessage={onStageMessage} />
             <DiscHomeDrawer
