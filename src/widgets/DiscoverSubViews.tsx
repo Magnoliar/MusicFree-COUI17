@@ -1,7 +1,3 @@
-/**
- * 发现页紧凑横向「场景漫游」卡带与极简自定义场景弹窗
- * 全卡无副标题，零解释性小字
- */
 import { useState } from 'react';
 import {
     ActivityIndicator,
@@ -14,13 +10,12 @@ import {
     View,
 } from 'react-native';
 
-import { Icon } from '@/components/ui/Icon';
-import { layout } from '@/design';
-import { CouiCard, useCouiTheme } from '@/theme/coui17';
+import { layout, space } from '@/design';
+import { useCouiTheme } from '@/theme/coui17';
 
 import { SCENARIO_PRESETS } from './RecommendTrackRow';
 
-/** 横向紧凑场景漫游胶囊卡带 */
+/** 场景选择 */
 export function MoodStripRow({
     activePrompt,
     refreshing,
@@ -47,9 +42,6 @@ export function MoodStripRow({
 
     return (
         <View style={styles.wrap}>
-            <Text style={[styles.blockTitle, { color: colors.onSurface }]}>
-                场景漫游
-            </Text>
             <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -61,67 +53,46 @@ export function MoodStripRow({
                             ? !activePrompt
                             : activePrompt === preset.prompt;
                     return (
-                        <CouiCard
+                        <Pressable
                             key={preset.key}
-                            variant="tile"
-                            padding={12}
+                            disabled={refreshing}
                             onPress={() => onRunScenario(preset.prompt)}
-                            style={styles.moodCard}
+                            style={[
+                                styles.pill,
+                                {
+                                    backgroundColor: selected
+                                        ? colors.onSurface
+                                        : colors.surfaceContainer,
+                                },
+                            ]}
                         >
-                            <View
-                                style={[
-                                    styles.iconWell,
-                                    {
-                                        backgroundColor: selected
-                                            ? colors.primary
-                                            : colors.tertiaryContainer,
-                                    },
-                                ]}
-                            >
-                                <Icon
-                                    name={preset.icon}
-                                    size="sm"
-                                    color={selected ? 'onPrimary' : 'primary'}
-                                />
-                            </View>
                             <Text
-                                numberOfLines={1}
-                                style={[
-                                    styles.moodTitle,
-                                    {
-                                        color: selected
-                                            ? colors.primary
-                                            : colors.onSurface,
-                                    },
-                                ]}
+                                allowFontScaling={false}
+                                style={{
+                                    color: selected
+                                        ? colors.archiveCanvas
+                                        : colors.onSurface,
+                                }}
                             >
                                 {preset.title}
                             </Text>
-                        </CouiCard>
+                        </Pressable>
                     );
                 })}
-
-                <CouiCard
-                    variant="tile"
-                    padding={12}
+                <Pressable
                     onPress={() => setPromptModalVisible(true)}
-                    style={styles.moodCard}
+                    style={[
+                        styles.pill,
+                        { backgroundColor: colors.surfaceContainer },
+                    ]}
                 >
-                    <View
-                        style={[
-                            styles.iconWell,
-                            { backgroundColor: colors.secondaryContainer },
-                        ]}
-                    >
-                        <Icon name="pencil" size="sm" color="text" />
-                    </View>
                     <Text
-                        numberOfLines={1}
-                        style={[styles.moodTitle, { color: colors.onSurface }]}
+                        allowFontScaling={false}
+                        style={{ color: colors.onSurface }}
                     >
                         自由定制
                     </Text>
-                </CouiCard>
+                </Pressable>
             </ScrollView>
 
             <Modal
@@ -219,34 +190,17 @@ export function MoodStripRow({
 }
 
 const styles = StyleSheet.create({
+    pill: {
+        paddingHorizontal: space.md,
+        paddingVertical: space.sm,
+        borderRadius: space.xl,
+    },
     wrap: {
         marginTop: 2,
-    },
-    blockTitle: {
-        fontSize: 17,
-        fontWeight: '700',
-        marginBottom: 10,
-        paddingHorizontal: layout.screenGutter + 2,
     },
     strip: {
         paddingHorizontal: layout.screenGutter,
         gap: 10,
-    },
-    moodCard: {
-        width: 112,
-        height: 76,
-        justifyContent: 'space-between',
-    },
-    iconWell: {
-        width: 28,
-        height: 28,
-        borderRadius: 9,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    moodTitle: {
-        fontSize: 13.5,
-        fontWeight: '600',
     },
     mask: {
         flex: 1,

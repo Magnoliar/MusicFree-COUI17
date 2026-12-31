@@ -25,6 +25,7 @@ import {
 } from '@/core/player';
 import { pressScale } from '@/design';
 import { useT } from '@/i18n';
+import { couiDarkColors } from '@/theme/coui17/colors';
 import { showPlayQueuePanel } from '@/widgets/overlays/PlayQueuePanel';
 
 import {
@@ -108,12 +109,15 @@ function PlayButton({
                 ]}
             >
                 {busy ? (
-                    <Spinner size={PLAY_SPINNER_SIZE[scale]} color="#111111" />
+                    <Spinner
+                        size={PLAY_SPINNER_SIZE[scale]}
+                        color={couiDarkColors.archiveCanvas}
+                    />
                 ) : (
                     <Icon
                         name={inPlayback ? 'pause' : 'play'}
                         size={PLAY_ICON_SIZE[scale]}
-                        color="#111111"
+                        color={couiDarkColors.archiveCanvas}
                     />
                 )}
             </Animated.View>
@@ -178,13 +182,21 @@ export const PlayControls = memo(function PlayControlsBase({
     return (
         <View style={styles.wrap}>
             <View style={styles.mainRow}>
-                <IconButton
-                    icon="skip-back"
-                    size="lg"
-                    tone="coverText"
-                    accessibilityLabel={t('musicDetail.a11y.previous')}
-                    onPress={() => player.skipToPrevious().catch(() => {})}
-                />
+                <View
+                    style={[
+                        styles.playWhiteSurface,
+                        circle(PLAY_SIZE[scale] * 0.8),
+                        styles.skip,
+                    ]}
+                >
+                    <IconButton
+                        icon="skip-back"
+                        size="md"
+                        tone={couiDarkColors.archiveCanvas}
+                        accessibilityLabel={t('musicDetail.a11y.previous')}
+                        onPress={() => player.skipToPrevious().catch(() => {})}
+                    />
+                </View>
                 <PlayButton
                     inPlayback={inPlayback}
                     busy={busy}
@@ -202,13 +214,21 @@ export const PlayControls = memo(function PlayControlsBase({
                         }
                     }}
                 />
-                <IconButton
-                    icon="skip-forward"
-                    size="lg"
-                    tone="coverText"
-                    accessibilityLabel={t('musicDetail.a11y.next')}
-                    onPress={() => player.skipToNext().catch(() => {})}
-                />
+                <View
+                    style={[
+                        styles.playWhiteSurface,
+                        circle(PLAY_SIZE[scale] * 0.8),
+                        styles.skip,
+                    ]}
+                >
+                    <IconButton
+                        icon="skip-forward"
+                        size="md"
+                        tone={couiDarkColors.archiveCanvas}
+                        accessibilityLabel={t('musicDetail.a11y.next')}
+                        onPress={() => player.skipToNext().catch(() => {})}
+                    />
+                </View>
             </View>
 
             {scale === 'dense' ? null : (
@@ -222,9 +242,7 @@ export const PlayControls = memo(function PlayControlsBase({
                             name="captions"
                             size="md"
                             color={
-                                lyricActive
-                                    ? 'coverAccent'
-                                    : 'coverTextSecondary'
+                                lyricActive ? 'coverText' : 'coverTextSecondary'
                             }
                         />
                     </Pressable>
@@ -239,7 +257,7 @@ export const PlayControls = memo(function PlayControlsBase({
                             size="md"
                             color={
                                 loadingSimilar
-                                    ? 'coverAccent'
+                                    ? 'coverText'
                                     : 'coverTextSecondary'
                             }
                         />
@@ -258,7 +276,7 @@ export const PlayControls = memo(function PlayControlsBase({
                             size="md"
                             color={
                                 repeatMode !== RepeatMode.Queue
-                                    ? 'coverAccent'
+                                    ? 'coverText'
                                     : 'coverTextSecondary'
                             }
                         />
@@ -287,7 +305,8 @@ const styles = StyleSheet.create({
     mainRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-evenly',
+        justifyContent: 'center',
+        gap: PLAY_SIZE.compact * 0.45,
         paddingHorizontal: 12,
     },
     play: {
@@ -299,8 +318,9 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.28,
         shadowRadius: 16,
     },
+    skip: { alignItems: 'center', justifyContent: 'center' },
     playWhiteSurface: {
-        backgroundColor: '#FFFFFF',
+        backgroundColor: couiDarkColors.onSurface,
     },
     microRow: {
         flexDirection: 'row',

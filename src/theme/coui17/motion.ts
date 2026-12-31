@@ -2,7 +2,13 @@
  * ColorOS 17 阻尼弹簧物理动效参数
  * 对应上游 folmeSpring(damping, response) 换算为 react-native-reanimated 弹簧配置
  */
-import type { WithSpringConfig } from 'react-native-reanimated';
+import { Easing, type WithSpringConfig } from 'react-native-reanimated';
+
+const DISC_WAVE_SNAP_SPRING = folmeToReanimatedSpring(0.91, 0.34);
+const DISC_CASE_HINGE_SPRING = folmeToReanimatedSpring(1, 0.39);
+const DISC_TILT_RETURN_SPRING = folmeToReanimatedSpring(0.79, 0.32);
+const DISC_MODE_MORPH_SPRING = folmeToReanimatedSpring(0.96, 0.43);
+const DISC_EASE_OUT_EXPO = Easing.bezier(0.22, 1, 0.36, 1);
 
 /**
  * 将 ColorOS folmeSpring(damping, response) 近似换算为 Reanimated 弹簧参数
@@ -86,3 +92,11 @@ export function computeCouiPressScale(width: number, height: number): number {
     const aspectScale = 0.85 + (1 - 0.85) * aspectProgress;
     return Math.min(1, Math.max(0.85, (areaScale + aspectScale) / 2));
 }
+
+export {
+    DISC_WAVE_SNAP_SPRING,
+    DISC_CASE_HINGE_SPRING,
+    DISC_TILT_RETURN_SPRING,
+    DISC_MODE_MORPH_SPRING,
+    DISC_EASE_OUT_EXPO,
+};

@@ -40,7 +40,15 @@ export function PlayAllBar({
     };
 
     return (
-        <View style={styles.bar}>
+        <View
+            style={[
+                styles.bar,
+                {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderColor: colors.border,
+                },
+            ]}
+        >
             <Pressable
                 onPress={() => player.playAll(musicList).catch(() => {})}
                 accessibilityRole="button"
@@ -50,17 +58,12 @@ export function PlayAllBar({
                 )}`}
                 style={({ pressed }) => [
                     styles.primaryPill,
-                    { backgroundColor: colors.primary },
+                    { backgroundColor: colors.text },
                     pressed ? styles.pressed : null,
                 ]}
             >
-                <Icon name="play" size="xs" color="onPrimary" />
-                <Text
-                    size="sm"
-                    weight="bold"
-                    color="onPrimary"
-                    numberOfLines={1}
-                >
+                <Icon name="play" size="xs" color="surface" />
+                <Text size="sm" weight="bold" color="surface" numberOfLines={1}>
                     {`${t('playAllBar.playAll')} ${count}`}
                 </Text>
             </Pressable>

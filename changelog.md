@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+### 变更
+
+- 首页支持波浪与唱片架浏览，曲库新增专辑聚合和三种视图，播放页支持开盒、倾斜唱片和点阵进度条。
+
+- 调整浅色与深色主题的背景、文字对比度、分隔线和分段控件配色。
+
+### Changed
+
+- Browse recommendations in Wave or Shelf mode, explore albums in three library views, and open or tilt a CD case above a dotted playback timeline.
+
+- Updated backgrounds, text contrast, dividers and segmented controls in both light and dark themes.
+
 ## [1.0.1] - 2026-12-06
 
 ### 新增

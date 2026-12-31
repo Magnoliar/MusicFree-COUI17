@@ -60,7 +60,7 @@ interface NowPlayingNavProps {
     middle?: ReactNode;
 }
 
-/** 顶栏：返回 · 封面/歌词切换（细分隔线 + 跟手下划线）· 分享 */
+/** 顶栏：返回  /  封面/歌词切换（细分隔线 + 跟手下划线） /  分享 */
 export const NowPlayingNav = memo(function NowPlayingNavBase({
     position,
     mode,
@@ -166,7 +166,7 @@ export const NowPlayingNav = memo(function NowPlayingNavBase({
                         pointerEvents="none"
                         style={[
                             styles.ink,
-                            { backgroundColor: colors.coverAccent },
+                            { backgroundColor: colors.coverText },
                             inkStyle,
                         ]}
                     />

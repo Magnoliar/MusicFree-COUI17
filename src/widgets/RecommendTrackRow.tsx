@@ -1,20 +1,18 @@
-/**
- * COUI 17 发现页纯净双行推荐曲目行与场景预设
- * 用极轻的绿色库图标与主题色新歌圆点区分曲库已有与纯新歌，彻底移除推荐来源胶囊与解释性小字
- */
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
-import { MediaCover } from '@/components/ui/MediaCover';
 import { useTrackNasStatus } from '@/core/nasHoarder';
 import {
     toPlayableMusicItem,
     type RecommendedTrack,
 } from '@/core/nasRecommendClient';
+import { player, useProgress, useCurrentMusic } from '@/core/player';
 import { playlist, useIsFavorite } from '@/core/playlist';
+import { recommendFeedbackTracker } from '@/core/recommendFeedbackTracker';
 import { layout } from '@/design';
+import { useT } from '@/i18n';
 import { useCouiTheme } from '@/theme/coui17';
 
 export const SCENARIO_PRESETS = [
@@ -47,17 +45,22 @@ export const SCENARIO_PRESETS = [
 /** 发现页纯净双行曲目行 */
 export function RecommendTrackRow({
     track,
-    isFirst,
+    index,
     isLast,
     onPress,
 }: {
     track: RecommendedTrack;
-    isFirst: boolean;
+    index: number;
     isLast: boolean;
     onPress: () => void;
 }) {
-    const { colors, dimens } = useCouiTheme();
     const musicItem = useMemo(() => toPlayableMusicItem(track), [track]);
+    const t = useT();
+    const current = useCurrentMusic();
+    const active =
+        current?.platform === musicItem.platform && current.id === musicItem.id;
+    const { colors, typography } = useCouiTheme();
+
     const isFav = useIsFavorite(musicItem);
     const nasStatus = useTrackNasStatus(musicItem);
     const inLibrary =
@@ -69,13 +72,6 @@ export function RecommendTrackRow({
         });
     };
 
-    const sliceRadiusStyle = {
-        borderTopLeftRadius: isFirst ? dimens.cardGroupCornerRadius : 0,
-        borderTopRightRadius: isFirst ? dimens.cardGroupCornerRadius : 0,
-        borderBottomLeftRadius: isLast ? dimens.cardGroupCornerRadius : 0,
-        borderBottomRightRadius: isLast ? dimens.cardGroupCornerRadius : 0,
-    };
-
     const subText = [track.artist, track.album].filter(Boolean).join(' | ');
 
     return (
@@ -83,43 +79,47 @@ export function RecommendTrackRow({
             onPress={onPress}
             style={({ pressed }) => [
                 styles.trackCardSlice,
-                sliceRadiusStyle,
                 {
-                    backgroundColor: pressed
-                        ? colors.pressBackground
-                        : colors.surfaceContainer,
+                    backgroundColor:
+                        pressed || active
+                            ? colors.surfaceContainer
+                            : colors.archiveCanvas,
                 },
             ]}
         >
             <View style={styles.trackRow}>
-                <MediaCover
-                    source={track.artwork}
-                    fallbackIcon="disc-3"
-                    size={48}
-                    radius={12}
-                />
+                <Text
+                    allowFontScaling={false}
+                    style={[
+                        typography.editorialIndex,
+                        { color: colors.onSurfaceSecondary },
+                    ]}
+                >
+                    {String(index + 1).padStart(2, '0')}
+                </Text>
                 <View style={styles.trackMeta}>
                     <Text
                         numberOfLines={1}
-                        style={[styles.trackTitle, { color: colors.onSurface }]}
+                        style={[
+                            typography.editorialTrack,
+                            { color: colors.onSurface },
+                        ]}
                     >
                         {track.title}
                     </Text>
                     <View style={styles.subLine}>
-                        {inLibrary ? (
-                            <Icon
-                                name="database"
-                                size={11}
-                                color={colors.success}
-                            />
-                        ) : (
-                            <View
-                                style={[
-                                    styles.newDot,
-                                    { backgroundColor: colors.primary },
-                                ]}
-                            />
-                        )}
+                        <View
+                            style={[
+                                styles.newDot,
+                                {
+                                    borderColor: colors.onSurface,
+                                    borderWidth: StyleSheet.hairlineWidth,
+                                    backgroundColor: inLibrary
+                                        ? colors.onSurface
+                                        : 'transparent',
+                                },
+                            ]}
+                        />
                         <Text
                             numberOfLines={1}
                             style={[
@@ -143,8 +143,21 @@ export function RecommendTrackRow({
                         color={isFav ? 'danger' : 'textSecondary'}
                     />
                 </Pressable>
+                <Pressable
+                    accessibilityLabel={t('home.a11y.reject')}
+                    style={styles.favBtn}
+                    onPress={() => {
+                        recommendFeedbackTracker.markExplicitDislike(musicItem);
+                        showToast(t('home.disc.rejected'), { type: 'info' });
+                        if (active) player.skipToNext().catch(() => {});
+                    }}
+                >
+                    <Icon name="circle-x" size="sm" color="textSecondary" />
+                </Pressable>
             </View>
-            {!isLast ? (
+            {active ? (
+                <TrackProgress />
+            ) : !isLast ? (
                 <View
                     style={[
                         styles.divider,
@@ -156,6 +169,19 @@ export function RecommendTrackRow({
     );
 }
 
+function TrackProgress() {
+    const { position, duration } = useProgress();
+    const { colors } = useCouiTheme();
+    return (
+        <View
+            style={{
+                height: StyleSheet.hairlineWidth,
+                width: `${Math.min(100, (100 * position) / (duration || 1))}%`,
+                backgroundColor: colors.onSurface,
+            }}
+        />
+    );
+}
 const styles = StyleSheet.create({
     trackCardSlice: {
         marginHorizontal: layout.screenGutter,
@@ -164,7 +190,7 @@ const styles = StyleSheet.create({
     trackRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 14,
+
         paddingVertical: 11,
         gap: 12,
     },
@@ -172,10 +198,6 @@ const styles = StyleSheet.create({
         flex: 1,
         minWidth: 0,
         gap: 4,
-    },
-    trackTitle: {
-        fontSize: 15,
-        fontWeight: '600',
     },
     subLine: {
         flexDirection: 'row',
@@ -197,7 +219,5 @@ const styles = StyleSheet.create({
     },
     divider: {
         height: 0.5,
-        marginLeft: 74,
-        marginRight: 16,
     },
 });

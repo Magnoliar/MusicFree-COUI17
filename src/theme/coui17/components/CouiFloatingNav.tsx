@@ -51,17 +51,16 @@ function FloatingNavCell({
     item: CouiFloatingNavItem;
     active: boolean;
 }) {
-    const { colors, dimens, isDark } = useCouiTheme();
+    const { colors, dimens } = useCouiTheme();
     const scale = useSharedValue(1);
     const animStyle = useAnimatedStyle(() => ({
         transform: [{ scale: scale.value }],
     }));
 
-    const contentColor = active ? colors.primary : colors.labelPrimaryVariant;
-    const activePillBg = isDark
-        ? 'rgba(255, 255, 255, 0.12)'
-        : 'rgba(0, 0, 0, 0.05)';
-
+    const contentColor = active
+        ? colors.archiveCanvas
+        : colors.onSurfaceSecondary;
+    const activePillBg = colors.onSurface;
     return (
         <Pressable
             onPress={item.onPress}
@@ -92,7 +91,11 @@ function FloatingNavCell({
                 <Icon
                     name={item.icon}
                     size={20}
-                    color={active ? colors.primary : colors.labelPrimaryVariant}
+                    color={
+                        active
+                            ? colors.archiveCanvas
+                            : colors.onSurfaceSecondary
+                    }
                 />
                 <Text
                     numberOfLines={1}

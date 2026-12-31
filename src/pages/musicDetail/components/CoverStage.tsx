@@ -1,7 +1,3 @@
-/**
- * 沉浸播放页封面舞台（音流级极简重构版）
- * 去除封面上方描边技术胶囊，支持点击封面直达歌词；歌手行内嵌极轻曲库/新歌标识与无边框音质入口
- */
 import { memo, useCallback, useState } from 'react';
 import {
     Pressable,
@@ -14,7 +10,6 @@ import {
 import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
 import { Text } from '@/components/ui/Text';
-import { useCurrentLyricLine, useLyric } from '@/core/lyric';
 import { triggerManualHoard, useTrackNasStatus } from '@/core/nasHoarder';
 import {
     setPlaybackPriorityStrategy,
@@ -25,6 +20,7 @@ import {
 import { useCurrentMusic } from '@/core/player';
 import { playlist, useIsFavorite } from '@/core/playlist';
 import { space } from '@/design';
+import { useT } from '@/i18n';
 import {
     CouiCard,
     CouiSegmented,
@@ -72,29 +68,10 @@ export const CoverStage = memo(function CoverStageBase({
     );
     const isFav = useIsFavorite(current ?? NO_REF);
     const [routeSheetVisible, setRouteSheetVisible] = useState(false);
-    const [visualMode, setVisualMode] = useState<TactileVisualMode>('cover');
-    const { lines, timed } = useLyric();
-    const { index: activeLyricIndex } = useCurrentLyricLine();
-
-    const cycleVisualMode = useCallback(() => {
-        setVisualMode(prev =>
-            prev === 'cover'
-                ? 'cassette'
-                : prev === 'cassette'
-                ? 'vinyl'
-                : 'cover',
-        );
-    }, []);
-
-    const activeLyricText =
-        timed && activeLyricIndex >= 0
-            ? lines[activeLyricIndex]?.text?.trim()
-            : undefined;
-    const nextLyricText =
-        timed && activeLyricIndex >= 0
-            ? lines[activeLyricIndex + 1]?.text?.trim()
-            : undefined;
-
+    const [visualMode, setVisualMode] = useState<TactileVisualMode>('disc');
+    const t = useT();
+    const cycleVisualMode = () =>
+        setVisualMode(v => (v === 'cover' ? 'disc' : 'cover'));
     const [box, setBox] = useState({ w: 0, h: 0 });
     const fitted = Math.min(box.w, box.h);
     const size = maxSize === undefined ? fitted : Math.min(fitted, maxSize);
@@ -147,33 +124,17 @@ export const CoverStage = memo(function CoverStageBase({
     return (
         <View style={styles.wrap}>
             <View style={styles.artArea} onLayout={onArtLayout}>
-                {onCoverPress ? (
-                    <Pressable
-                        onPress={onCoverPress}
-                        accessibilityRole="button"
-                        accessibilityLabel="查看歌词"
-                    >
-                        {visualMode === 'cover' ? (
-                            <PlayerCoverArt artwork={artwork} size={size} />
-                        ) : (
-                            <TactileDeckStage
-                                mode={visualMode}
-                                artwork={artwork}
-                                title={title}
-                                size={size}
-                            />
-                        )}
+                {visualMode === 'cover' ? (
+                    <Pressable onPress={onCoverPress}>
+                        <PlayerCoverArt artwork={artwork} size={size} />
                     </Pressable>
-                ) : visualMode === 'cover' ? (
-                    <PlayerCoverArt artwork={artwork} size={size} />
-                ) : (
+                ) : size > 0 ? (
                     <TactileDeckStage
-                        mode={visualMode}
-                        artwork={artwork}
-                        title={title}
-                        size={size}
+                        key={JSON.stringify([current?.platform, current?.id])}
+                        {...{ artwork, title, artist, size, onCoverPress }}
+                        archived={inNas || isFav}
                     />
-                )}
+                ) : null}
             </View>
 
             <View style={styles.meta}>
@@ -202,7 +163,7 @@ export const CoverStage = memo(function CoverStageBase({
                                         <Icon
                                             name="database"
                                             size={12}
-                                            color="success"
+                                            color="coverText"
                                         />
                                     ) : (
                                         <View
@@ -210,7 +171,7 @@ export const CoverStage = memo(function CoverStageBase({
                                                 styles.newDot,
                                                 {
                                                     backgroundColor:
-                                                        colors.primary,
+                                                        colors.archiveSpinePaper,
                                                 },
                                             ]}
                                         />
@@ -248,7 +209,9 @@ export const CoverStage = memo(function CoverStageBase({
                             <Pressable
                                 onPress={cycleVisualMode}
                                 hitSlop={8}
-                                accessibilityLabel="切换封面、磁带或黑胶视角"
+                                accessibilityLabel={t(
+                                    'musicDetail.a11y.visual',
+                                )}
                                 style={styles.metaIconBtn}
                             >
                                 <Icon
@@ -257,7 +220,7 @@ export const CoverStage = memo(function CoverStageBase({
                                     color={
                                         visualMode === 'cover'
                                             ? 'coverTextSecondary'
-                                            : 'coverAccent'
+                                            : 'coverText'
                                     }
                                 />
                             </Pressable>
@@ -304,28 +267,6 @@ export const CoverStage = memo(function CoverStageBase({
                         </View>
                     ) : null}
                 </View>
-
-                {activeLyricText ? (
-                    <Pressable
-                        onPress={onCoverPress}
-                        style={styles.lyricPreviewBox}
-                    >
-                        <RNText
-                            numberOfLines={1}
-                            style={styles.lyricPreviewActive}
-                        >
-                            {activeLyricText}
-                        </RNText>
-                        {nextLyricText ? (
-                            <RNText
-                                numberOfLines={1}
-                                style={styles.lyricPreviewNext}
-                            >
-                                {nextLyricText}
-                            </RNText>
-                        ) : null}
-                    </Pressable>
-                ) : null}
             </View>
 
             <CouiSheet
@@ -396,19 +337,6 @@ const styles = StyleSheet.create({
     },
     meta: {
         marginTop: space.md,
-    },
-    lyricPreviewBox: {
-        marginTop: 12,
-        gap: 3,
-    },
-    lyricPreviewActive: {
-        fontSize: 15.5,
-        fontWeight: '700',
-        color: '#FFFFFF',
-    },
-    lyricPreviewNext: {
-        fontSize: 13.5,
-        color: 'rgba(255, 255, 255, 0.56)',
     },
     metaTopRow: {
         flexDirection: 'row',

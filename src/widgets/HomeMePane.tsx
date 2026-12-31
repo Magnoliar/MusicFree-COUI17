@@ -29,55 +29,9 @@ import { showSleepTimerPanel } from '@/widgets/overlays/SleepTimerPanel';
 
 import type { IconName } from '@/components/ui/icons.generated';
 
-const ICON_WELL_TONE = {
-    blue: {
-        lightBg: 'rgba(0, 128, 255, 0.14)',
-        darkBg: 'rgba(26, 140, 255, 0.20)',
-        color: 'primary' as const,
-    },
-    green: {
-        lightBg: 'rgba(30, 168, 90, 0.14)',
-        darkBg: 'rgba(52, 199, 116, 0.20)',
-        color: 'success' as const,
-    },
-    orange: {
-        lightBg: 'rgba(217, 119, 6, 0.14)',
-        darkBg: 'rgba(255, 160, 51, 0.20)',
-        color: 'warning' as const,
-    },
-    red: {
-        lightBg: 'rgba(219, 56, 44, 0.14)',
-        darkBg: 'rgba(255, 108, 97, 0.20)',
-        color: 'danger' as const,
-    },
-    neutral: {
-        lightBg: 'rgba(0, 0, 0, 0.06)',
-        darkBg: 'rgba(255, 255, 255, 0.10)',
-        color: 'text' as const,
-    },
-} as const;
-
-function MeIconWell({
-    icon,
-    tone,
-}: {
-    icon: IconName;
-    tone: keyof typeof ICON_WELL_TONE;
-}) {
-    const { isDark } = useCouiTheme();
-    const spec = ICON_WELL_TONE[tone];
-    return (
-        <View
-            style={[
-                styles.iconWell,
-                { backgroundColor: isDark ? spec.darkBg : spec.lightBg },
-            ]}
-        >
-            <Icon name={icon} size="sm" color={spec.color} />
-        </View>
-    );
+function MeIconWell({ icon }: { icon: IconName }) {
+    return <Icon name={icon} size="sm" color="text" />;
 }
-
 /** COBO 风格纯净「我的」中心 */
 export function HomeMePane({
     topContentPad,
@@ -89,7 +43,7 @@ export function HomeMePane({
     onScrollCollapse?: (collapsed: boolean) => void;
 }) {
     const navigation = useNavigation();
-    const { colors } = useCouiTheme();
+    const { colors, typography } = useCouiTheme();
     const handleScroll = useScrollCollapse(onScrollCollapse);
     const strategy = usePlaybackPriorityStrategy();
     const queue = useNasHoarderQueue();
@@ -115,7 +69,13 @@ export function HomeMePane({
                 { paddingTop: topContentPad, paddingBottom: bottomPad },
             ]}
         >
-            <CouiCard padding={16}>
+            <CouiCard
+                style={{
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: colors.archiveHairline,
+                }}
+                padding={16}
+            >
                 <View style={styles.nasTopRow}>
                     <Text
                         style={[styles.nasTitle, { color: colors.onSurface }]}
@@ -126,15 +86,7 @@ export function HomeMePane({
                         onPress={() => navigation.navigate('Settings')}
                         hitSlop={8}
                     >
-                        <CouiBadge
-                            label={endpointText}
-                            tone={
-                                queue.activeEndpoint !== 'offline'
-                                    ? 'success'
-                                    : 'neutral'
-                            }
-                            dot
-                        />
+                        <CouiBadge label={endpointText} tone="neutral" dot />
                     </Pressable>
                 </View>
 
@@ -159,7 +111,14 @@ export function HomeMePane({
                 >
                     <View style={styles.statCell}>
                         <Text
-                            style={[styles.statVal, { color: colors.primary }]}
+                            style={[
+                                styles.statVal,
+                                {
+                                    fontFamily:
+                                        typography.editorialIndex.fontFamily,
+                                },
+                                { color: colors.onSurface },
+                            ]}
                         >
                             {queue.activeCount + queue.pendingCount}
                         </Text>
@@ -174,7 +133,14 @@ export function HomeMePane({
                     </View>
                     <View style={styles.statCell}>
                         <Text
-                            style={[styles.statVal, { color: colors.success }]}
+                            style={[
+                                styles.statVal,
+                                {
+                                    fontFamily:
+                                        typography.editorialIndex.fontFamily,
+                                },
+                                { color: colors.onSurface },
+                            ]}
                         >
                             {queue.completedCount}
                         </Text>
@@ -191,6 +157,10 @@ export function HomeMePane({
                         <Text
                             style={[
                                 styles.statVal,
+                                {
+                                    fontFamily:
+                                        typography.editorialIndex.fontFamily,
+                                },
                                 { color: colors.onSurface },
                             ]}
                         >
@@ -208,16 +178,21 @@ export function HomeMePane({
                 </View>
             </CouiCard>
 
-            <CouiCard>
+            <CouiCard
+                style={{
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: colors.archiveHairline,
+                }}
+            >
                 <CouiListRow
-                    leading={<MeIconWell icon="download" tone="green" />}
+                    leading={<MeIconWell icon="download" />}
                     title="下载管理"
                     dividerIndent={58}
                     showChevron
                     onPress={() => navigation.navigate('DownloadManager')}
                 />
                 <CouiListRow
-                    leading={<MeIconWell icon="puzzle" tone="blue" />}
+                    leading={<MeIconWell icon="puzzle" />}
                     title="音源插件"
                     value={String(plugins.length)}
                     dividerIndent={58}
@@ -225,7 +200,7 @@ export function HomeMePane({
                     onPress={() => navigation.navigate('PluginManager')}
                 />
                 <CouiListRow
-                    leading={<MeIconWell icon="database" tone="neutral" />}
+                    leading={<MeIconWell icon="database" />}
                     title="备份与恢复"
                     showChevron
                     showDivider={false}
@@ -233,23 +208,28 @@ export function HomeMePane({
                 />
             </CouiCard>
 
-            <CouiCard>
+            <CouiCard
+                style={{
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: colors.archiveHairline,
+                }}
+            >
                 <CouiListRow
-                    leading={<MeIconWell icon="palette" tone="orange" />}
+                    leading={<MeIconWell icon="palette" />}
                     title="主题与外观"
                     dividerIndent={58}
                     showChevron
                     onPress={() => navigation.navigate('Appearance')}
                 />
                 <CouiListRow
-                    leading={<MeIconWell icon="languages" tone="green" />}
+                    leading={<MeIconWell icon="languages" />}
                     title="界面语言"
                     dividerIndent={58}
                     showChevron
                     onPress={() => showLanguagePicker()}
                 />
                 <CouiListRow
-                    leading={<MeIconWell icon="clock" tone="red" />}
+                    leading={<MeIconWell icon="clock" />}
                     title="定时关闭"
                     value={sleepSummary}
                     dividerIndent={58}
@@ -257,14 +237,14 @@ export function HomeMePane({
                     onPress={() => showSleepTimerPanel()}
                 />
                 <CouiListRow
-                    leading={<MeIconWell icon="settings" tone="blue" />}
+                    leading={<MeIconWell icon="settings" />}
                     title="全部设置"
                     dividerIndent={58}
                     showChevron
                     onPress={() => navigation.navigate('Settings')}
                 />
                 <CouiListRow
-                    leading={<MeIconWell icon="info" tone="neutral" />}
+                    leading={<MeIconWell icon="info" />}
                     title="关于"
                     showChevron
                     showDivider={false}
@@ -311,12 +291,5 @@ const styles = StyleSheet.create({
     statLbl: {
         fontSize: 11.5,
         marginTop: 2,
-    },
-    iconWell: {
-        width: 30,
-        height: 30,
-        borderRadius: 9,
-        alignItems: 'center',
-        justifyContent: 'center',
     },
 });

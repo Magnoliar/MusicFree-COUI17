@@ -76,6 +76,16 @@ export const couiDimens = Object.freeze({
     /** 列表行与细分隔线 */
     listRowMinHeight: 56,
     dividerHairline: 0.5,
+    discCaseRatio: 714 / 628,
+    discSpineFraction: 78 / 714,
+    discCaseWidth: 196,
+    discStageWidth: 380,
+    discStageFooter: 68,
+    discScalePitch: 54,
+    discScaleHeight: 40,
+    discDotPitch: 3,
+    discDotRadius: 0.92,
+    discWaveformHeight: 44,
 });
 
 export type CouiDimens = typeof couiDimens;

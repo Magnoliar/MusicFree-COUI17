@@ -146,6 +146,7 @@
             "floatingLyricSettings": "Floating Lyrics Settings"
         },
         "a11y": {
+            "visual": "Switch view", "open": "Open case",
             "previous": "Previous",
             "next": "Next",
             "queue": "Play queue",
@@ -676,6 +677,7 @@
         "toastUncaught": "Something went wrong. See About → Error log"
     },
     "home": {
+        "disc": {"curation": "Today", "archive": "Archive", "albums": "Albums", "lists": "Playlists", "year": "Year", "artist": "Artist", "recent": "Recent", "gallery": "Gallery", "list": "List", "refresh": "Refresh", "local": "Local", "charts": "Charts", "history": "History", "play": "Play", "failed": "Failed", "rejected": "Dismissed"},
         "searchPrompt": "Search music",
         "playlists": {
             "local": "Mine",
@@ -693,6 +695,7 @@
             "exitApp": "Exit app"
         },
         "a11y": {
+            "reject": "Dismiss", "favorite": "Favorite",
             "closeDrawer": "Close menu",
             "openDrawer": "Open menu",
             "createPlaylist": "New playlist",

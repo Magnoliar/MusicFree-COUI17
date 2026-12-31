@@ -175,9 +175,9 @@ export default function HomeScreen() {
 
     const topBarTitle =
         activeTab === 'discover'
-            ? '此刻'
+            ? t('home.disc.curation')
             : activeTab === 'library'
-            ? '曲库'
+            ? t('home.disc.archive')
             : '我的';
 
     const topBarActions = useMemo(
@@ -246,7 +246,7 @@ export default function HomeScreen() {
                 ref={contentBlurTarget}
                 style={[
                     styles.blurTargetRoot,
-                    { backgroundColor: colors.surface },
+                    { backgroundColor: colors.archiveCanvas },
                 ]}
             >
                 {activeTab === 'discover' ? (

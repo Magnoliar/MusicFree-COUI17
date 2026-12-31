@@ -1,25 +1,20 @@
-/**
- * 沉浸播放页 COUI 17 丝滑扩展进度条
- * 拖动时轨道平滑增厚，松手阻尼回弹，独立订阅 useProgress 避免整页重渲染
- */
 import { memo, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { DiscDotWaveform } from '@/components/disc/DiscDotWaveform';
 import { Text } from '@/components/ui/Text';
-import { player, useProgress } from '@/core/player';
-import { space, useColors } from '@/design';
+import { player, useCurrentMusic, useProgress } from '@/core/player';
+import { space } from '@/design';
 import { useT } from '@/i18n';
-import { CouiSlider } from '@/theme/coui17/components/CouiSlider';
-import { colord } from '@/utils/color';
 import { formatDuration } from '@/utils/time';
 
 const SEEK_SETTLE_MS = 1200;
 
 /** 播放页进度条与等宽时间标签 */
 export const Progress = memo(function ProgressBase() {
-    const colors = useColors();
+    const current = useCurrentMusic();
     const t = useT();
-    const { position, duration, buffered } = useProgress();
+    const { position, duration } = useProgress();
     const [optimistic, setOptimistic] = useState<number | null>(null);
     const [preview, setPreview] = useState<number | null>(null);
 
@@ -44,19 +39,17 @@ export const Progress = memo(function ProgressBase() {
 
     return (
         <View>
-            <CouiSlider
-                value={value}
-                max={duration}
-                buffered={buffered}
-                trackColor={colors.coverBorder}
-                activeColor={colors.coverAccent}
-                bufferedColor={colord(colors.coverText)
-                    .alpha(0.28)
-                    .toRgbString()}
-                thumbColor={colors.coverText}
+            <DiscDotWaveform
+                key={current?.id}
+                seed={current?.id ?? 0}
+                position={value}
+                duration={duration}
+                showTime={false}
+                dark
+                onSeekCancel={() => setPreview(null)}
                 accessibilityLabel={t('musicDetail.a11y.progress')}
-                onSlidingChange={setPreview}
-                onSlidingComplete={v => {
+                onSeekChange={setPreview}
+                onSeekEnd={v => {
                     setOptimistic(v);
                     setPreview(null);
                     if (settleTimer.current) {

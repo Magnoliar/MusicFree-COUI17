@@ -26,8 +26,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { DiscJewelCase } from '@/components/disc';
 import { IconButton } from '@/components/ui/IconButton';
-import { MediaCover } from '@/components/ui/MediaCover';
+import { useTrackNasStatus } from '@/core/nasHoarder';
 import {
     PlaybackState,
     player,
@@ -36,6 +37,7 @@ import {
     usePlaybackState,
     useProgress,
 } from '@/core/player';
+import { useIsFavorite } from '@/core/playlist';
 import { layout, space } from '@/design';
 import { useLayoutClass, type LayoutClass } from '@/hooks/useLayoutClass';
 import { useT } from '@/i18n';
@@ -70,7 +72,7 @@ function MiniCapsuleProgress() {
                 style={[
                     styles.trackFill,
                     {
-                        backgroundColor: colors.primary,
+                        backgroundColor: colors.onSurface,
                         width: `${fraction * 100}%`,
                     },
                 ]}
@@ -102,6 +104,8 @@ export function MusicBar({
     const insets = useSafeAreaInsets();
     const navigation = useNavigation();
     const current = useCurrentMusic();
+    const nas = useTrackNasStatus(current);
+    const favorite = useIsFavorite(current ?? { id: '', platform: '' });
     const rowLayout = musicBarRowLayoutFor(useLayoutClass());
     const state = usePlaybackState();
     const canSkip = useCanSkipInQueue();
@@ -176,8 +180,8 @@ export function MusicBar({
         onFinalize: () => {
             'worklet';
             translateX.value = withSpring(0, {
-                damping: 30,
-                stiffness: 220,
+                damping: 24,
+                stiffness: 260,
                 overshootClamping: true,
             });
         },
@@ -281,11 +285,16 @@ export function MusicBar({
                                 }
                             }}
                         >
-                            <MediaCover
-                                source={current.artwork}
-                                fallbackIcon="disc-3"
-                                radius={compact ? 9 : 10}
-                                size={coverSize}
+                            <DiscJewelCase
+                                width={coverSize}
+                                title={title}
+                                subtitle={artist}
+                                artwork={current.artwork}
+                                archiveState={
+                                    nas === 'in_nas' || favorite
+                                        ? 'archived'
+                                        : 'streaming'
+                                }
                             />
                             <View style={styles.textCol}>
                                 <RNText
@@ -297,19 +306,6 @@ export function MusicBar({
                                 >
                                     {title}
                                 </RNText>
-                                {artist ? (
-                                    <RNText
-                                        numberOfLines={1}
-                                        style={[
-                                            styles.metaText,
-                                            {
-                                                color: colors.onSurfaceSecondary,
-                                            },
-                                        ]}
-                                    >
-                                        {artist}
-                                    </RNText>
-                                ) : null}
                             </View>
                         </Animated.View>
                     </GestureDetector>
@@ -396,21 +392,17 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     titleText: {
+        letterSpacing: -0.35,
         fontSize: 14,
         fontWeight: '600',
         lineHeight: 18,
-    },
-    metaText: {
-        fontSize: 11,
-        lineHeight: 14,
-        marginTop: 1,
     },
     track: {
         position: 'absolute',
         left: 20,
         right: 20,
         bottom: 0,
-        height: 2,
+        height: StyleSheet.hairlineWidth,
         borderRadius: 1,
         overflow: 'hidden',
     },

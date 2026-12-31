@@ -74,7 +74,7 @@ export function CouiTopBar({
                         paddingTop: topPadding,
                         backgroundColor: floating
                             ? 'transparent'
-                            : colors.surface,
+                            : colors.archiveCanvas,
                     },
                     style,
                 ]}
@@ -127,9 +127,9 @@ export function CouiTopBar({
         );
     }
 
-    const fadeStart = colord(colors.surface).alpha(0.92).toRgbString();
-    const fadeMid = colord(colors.surface).alpha(0.66).toRgbString();
-    const fadeEnd = colord(colors.surface).alpha(0).toRgbString();
+    const fadeStart = colord(colors.archiveCanvas).alpha(0.92).toRgbString();
+    const fadeMid = colord(colors.archiveCanvas).alpha(0.66).toRgbString();
+    const fadeEnd = colord(colors.archiveCanvas).alpha(0).toRgbString();
 
     return (
         <View
@@ -139,7 +139,9 @@ export function CouiTopBar({
                 {
                     paddingTop: topPadding + 6,
                     paddingHorizontal: dimens.pageHorizontalPadding,
-                    backgroundColor: floating ? 'transparent' : colors.surface,
+                    backgroundColor: floating
+                        ? 'transparent'
+                        : colors.archiveCanvas,
                 },
                 style,
             ]}
@@ -166,7 +168,7 @@ export function CouiTopBar({
                     <Text
                         numberOfLines={1}
                         style={[
-                            typography.title2,
+                            typography.editorialTrack,
                             styles.largeTitle,
                             { color: colors.onSurface },
                         ]}
@@ -210,10 +212,7 @@ const styles = StyleSheet.create({
         gap: 12,
         minHeight: 42,
     },
-    largeTitle: {
-        fontWeight: '700',
-        letterSpacing: -0.3,
-    },
+    largeTitle: { flexShrink: 1, fontWeight: '700', letterSpacing: -0.3 },
     bottomSlot: {
         marginTop: 8,
         alignItems: 'center',

@@ -145,6 +145,7 @@
             "floatingLyricSettings": "悬浮歌词设置"
         },
         "a11y": {
+            "visual": "切换唱片与封面", "open": "打开唱片盒",
             "previous": "上一首",
             "next": "下一首",
             "queue": "播放队列",
@@ -639,6 +640,7 @@
         "toastUncaught": "出错了，可在「关于 → 错误日志」查看详情"
     },
     "home": {
+        "disc": {"curation": "今日策展", "archive": "私人唱片档案馆", "albums": "专辑", "lists": "歌单", "year": "年份", "artist": "歌手", "recent": "最近入库", "gallery": "画廊", "list": "列表", "refresh": "换新", "local": "本地音乐", "charts": "榜单广场", "history": "最近播放", "play": "播放", "failed": "操作失败", "rejected": "已标记不再推荐"},
         "searchPrompt": "搜索音乐",
         "playlists": {
             "local": "我的",
@@ -656,6 +658,7 @@
             "exitApp": "退出应用"
         },
         "a11y": {
+            "reject": "不再推荐", "favorite": "切换红心",
             "closeDrawer": "关闭菜单",
             "openDrawer": "打开菜单",
             "createPlaylist": "新建歌单",

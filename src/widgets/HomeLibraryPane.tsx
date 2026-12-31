@@ -1,63 +1,51 @@
-/**
- * COUI 17 音流级「曲库」唱片架
- * 顶部 2x2 快捷功能砖格 + 无卡片包边 2 列满幅封面唱片架（支持切换纯列表）
- */
 import { useNavigation } from '@react-navigation/native';
 import { FlashList } from '@shopify/flash-list';
-import { useCallback, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useAtomValue } from 'jotai';
+import { useEffect, useMemo, useState } from 'react';
 import {
     Pressable,
-    ScrollView,
-    StyleSheet,
     Text,
-    useWindowDimensions,
     View,
+    useWindowDimensions,
+    StyleSheet,
 } from 'react-native';
 
-import { Icon } from '@/components/ui/Icon';
-import { MediaCover } from '@/components/ui/MediaCover';
+import { DiscJewelCase, DiscShowcaseStage } from '@/components/disc';
+import { showToast } from '@/components/overlay';
 import { useHistory } from '@/core/history';
+import { useLocalMusicList } from '@/core/localMusic';
+import { fetchNasHistory, useNasHoarderQueue } from '@/core/nasHoarder';
+import { toPlayableMusicItem } from '@/core/nasRecommendClient';
+import { player } from '@/core/player';
 import {
+    playlist,
     useLocalPlaylists,
     useStarredPlaylists,
-    type LocalPlaylist,
-    type StarredPlaylist,
 } from '@/core/playlist';
-import { layout } from '@/design';
+import { layout, space } from '@/design';
 import { useT } from '@/i18n';
 import { stash } from '@/infra/stash';
 import { useCouiTheme } from '@/theme/coui17';
 import { mediaKey } from '@/utils/media';
 
+import { dailyArchiveAtom } from './HomeDiscoverPane';
 import { LibraryQuickGrid } from './HomeLibrarySubViews';
 import { useScrollCollapse } from './hooks/useScrollCollapse';
-import { LocalPlaylistRow } from './LocalPlaylistRow';
-import { MediaRow } from './MediaRow';
 
-type UnifiedPlaylistCard =
-    | {
-          kind: 'local';
-          key: string;
-          title: string;
-          subtitle: string;
-          artwork?: string;
-          isFavorite?: boolean;
-          raw: LocalPlaylist;
-          onPress: () => void;
-      }
-    | {
-          kind: 'starred';
-          key: string;
-          title: string;
-          subtitle: string;
-          artwork?: string;
-          isFavorite?: boolean;
-          raw: StarredPlaylist;
-          onPress: () => void;
-      };
+import type { MusicItem } from '@/types';
 
-/** ColorOS 17 / 音流级「曲库」唱片架 */
-export function HomeLibraryPane({
+interface Entry {
+    id: string;
+    title: string;
+    artist: string;
+    year?: number;
+    added: number;
+    artwork?: string;
+    count: number;
+    open: () => void;
+}
+function HomeLibraryPane({
     topContentPad,
     bottomPad,
     onScrollCollapse,
@@ -66,272 +54,371 @@ export function HomeLibraryPane({
     bottomPad: number;
     onScrollCollapse?: (collapsed: boolean) => void;
 }) {
-    const t = useT();
     const navigation = useNavigation();
-    const { colors } = useCouiTheme();
+    const t = useT();
+    const { colors, typography } = useCouiTheme();
     const { width } = useWindowDimensions();
     const handleScroll = useScrollCollapse(onScrollCollapse);
-
     const local = useLocalPlaylists();
     const starred = useStarredPlaylists();
     const history = useHistory();
-    const favSheet = useMemo(
-        () => local.find(p => p.kind === 'favorite'),
-        [local],
-    );
-
-    const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-
-    const unifiedPlaylists = useMemo<UnifiedPlaylistCard[]>(() => {
-        const localCards: UnifiedPlaylistCard[] = local.map(p => {
-            const isFav = p.kind === 'favorite';
-            return {
-                kind: 'local',
-                key: p.id,
-                title: isFav
-                    ? t('media.favoritePlaylist')
-                    : p.title.trim() || t('media.unknownTitle'),
-                subtitle: `${p.musicCount} 首`,
-                artwork: p.artwork,
-                isFavorite: isFav,
-                raw: p,
-                onPress: () =>
-                    navigation.navigate('PlaylistDetail', { id: p.id }),
-            };
-        });
-        const starredCards: UnifiedPlaylistCard[] = starred.map(p => ({
-            kind: 'starred',
-            key: mediaKey(p),
-            title: (p.title ?? '').trim() || t('media.unknownTitle'),
-            subtitle: `${p.worksNum ?? 0} 首`,
-            artwork: p.artwork,
-            raw: p,
-            onPress: () => {
-                const ticket = stash(p);
-                navigation.navigate('PluginPlaylistDetail', { ticket });
-            },
-        }));
-        return [...localCards, ...starredCards];
-    }, [local, navigation, starred, t]);
-
-    const cardTileSize = Math.floor((width - layout.screenGutter * 2 - 14) / 2);
-
-    const topSection = (
-        <View style={styles.topSection}>
-            <LibraryQuickGrid
-                favoriteCount={favSheet?.musicCount ?? 0}
-                historyCount={history.length}
-                onOpenFavorite={() => {
-                    if (favSheet) {
-                        navigation.navigate('PlaylistDetail', {
-                            id: favSheet.id,
-                        });
-                    }
-                }}
-            />
-            <View style={styles.sectionHeaderRow}>
-                <Text
-                    style={[styles.sectionHeading, { color: colors.onSurface }]}
-                >
-                    我的歌单
-                </Text>
-                <Pressable
-                    onPress={() =>
-                        setViewMode(v => (v === 'grid' ? 'list' : 'grid'))
-                    }
-                    accessibilityLabel="切换歌单画廊或列表"
-                    style={[
-                        styles.layoutToggleBtn,
-                        { backgroundColor: colors.surfaceContainer },
-                    ]}
-                >
-                    <Icon
-                        name={
-                            viewMode === 'grid' ? 'list-checks' : 'folder-open'
-                        }
-                        size="sm"
-                        color="text"
-                    />
-                </Pressable>
-            </View>
-        </View>
-    );
-
-    const renderListCard = useCallback(
-        ({ item, index }: { item: UnifiedPlaylistCard; index: number }) => {
-            const isFirst = index === 0;
-            const isLast = index === unifiedPlaylists.length - 1;
-            const row =
-                item.kind === 'starred' ? (
-                    <MediaRow
-                        type="playlist"
-                        item={item.raw}
-                        onPress={item.onPress}
-                    />
-                ) : (
-                    <LocalPlaylistRow item={item.raw} onPress={item.onPress} />
-                );
-            return (
-                <View
-                    style={[
-                        styles.rowCardSlice,
-                        isFirst ? styles.radiusTop : null,
-                        isLast ? styles.radiusBottom : null,
-                        { backgroundColor: colors.surfaceContainer },
-                    ]}
-                >
-                    {row}
-                    {!isLast ? (
-                        <View
-                            style={[
-                                styles.rowDivider,
-                                { backgroundColor: colors.dividerLine },
-                            ]}
-                        />
-                    ) : null}
-                </View>
+    const files = useLocalMusicList();
+    const daily = useAtomValue(dailyArchiveAtom);
+    const favorite = local.find(x => x.kind === 'favorite');
+    const [dimension, setDimension] = useState<'albums' | 'lists'>('albums');
+    const [mode, setMode] = useState<'Shelf' | 'gallery' | 'list'>('Shelf');
+    const [order, setOrder] = useState<'year' | 'artist' | 'recent'>('recent');
+    const [library, setLibrary] = useState<MusicItem[]>([]);
+    const { completedCount, tasks } = useNasHoarderQueue();
+    const { data: nas } = useQuery({
+        queryKey: ['discArchive', completedCount],
+        queryFn: () => fetchNasHistory(),
+        retry: false,
+        staleTime: 60000,
+    });
+    useEffect(() => {
+        let active = true;
+        Promise.all(local.map(p => playlist.loadLocalPlaylist(p.id)))
+            .then(details => {
+                if (active)
+                    setLibrary(details.flatMap(p => p?.musicList ?? []));
+            })
+            .catch(() => {
+                if (active) showToast(t('home.disc.failed'), { type: 'error' });
+            });
+        return () => {
+            active = false;
+        };
+    }, [local, t]);
+    const entries = useMemo(() => {
+        const cards: Entry[] = [];
+        if (dimension === 'lists') {
+            for (const p of local)
+                cards.push({
+                    id: p.id,
+                    title:
+                        p.kind === 'favorite'
+                            ? t('media.favoritePlaylist')
+                            : p.title,
+                    artist: '',
+                    year: new Date(p.createdAt).getFullYear(),
+                    added: p.createdAt,
+                    count: p.musicCount,
+                    artwork: p.artwork,
+                    open: () =>
+                        navigation.navigate('PlaylistDetail', { id: p.id }),
+                });
+            for (const p of starred)
+                cards.push({
+                    id: mediaKey(p),
+                    title: p.title || t('media.unknownTitle'),
+                    artist: p.artist ?? '',
+                    added: 0,
+                    count: p.worksNum ?? 0,
+                    artwork: p.artwork,
+                    open: () =>
+                        navigation.navigate('PluginPlaylistDetail', {
+                            ticket: stash(p),
+                        }),
+                });
+        } else {
+            const albums = new Map<string, Entry & { songs: MusicItem[] }>();
+            const seen = new Set<string>();
+            const dates = new Map(
+                tasks
+                    .filter(task => task.status === 'done')
+                    .map(task => [task.mediaKey, task.updatedAt]),
             );
-        },
-        [colors, unifiedPlaylists.length],
-    );
-
-    if (viewMode === 'list') {
-        return (
-            <FlashList
-                data={unifiedPlaylists}
-                keyExtractor={item => item.key}
-                onScroll={handleScroll}
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{
-                    paddingTop: topContentPad,
-                    paddingBottom: bottomPad,
-                }}
-                ListHeaderComponent={topSection}
-                renderItem={renderListCard}
-            />
+            const intake = new Map(
+                nas?.items.map(x => [JSON.stringify([x.title, x.artist]), x]),
+            );
+            for (const song of [
+                ...library,
+                ...files,
+                ...history,
+                ...(daily?.tracks.map(toPlayableMusicItem) ?? []),
+            ]) {
+                const title = song.album?.trim();
+                const key = mediaKey(song);
+                if (!title || seen.has(key)) continue;
+                seen.add(key);
+                const artist = String(song.albumArtist || song.artist || '');
+                const id = JSON.stringify([title, artist]);
+                const record = intake.get(
+                    JSON.stringify([song.title, song.artist]),
+                );
+                const stamp = record?.ingestedAt;
+                const added =
+                    dates.get(key) ??
+                    (typeof stamp === 'number'
+                        ? stamp < 1e12
+                            ? stamp * 1000
+                            : stamp
+                        : Date.parse(stamp ?? '') || 0);
+                const year =
+                    record?.year ||
+                    Number(
+                        String(song.year ?? song.date ?? '').match(
+                            /(?:19|20)\d{2}/,
+                        )?.[0],
+                    ) ||
+                    undefined;
+                let entry = albums.get(id);
+                if (!entry) {
+                    const songs: MusicItem[] = [];
+                    entry = {
+                        songs,
+                        id,
+                        title,
+                        artist,
+                        artwork: song.artwork,
+                        year,
+                        added,
+                        count: 0,
+                        open: () =>
+                            player.playAll(songs).catch(() =>
+                                showToast(t('home.disc.failed'), {
+                                    type: 'error',
+                                }),
+                            ),
+                    };
+                    albums.set(id, entry);
+                }
+                entry.songs.push(song);
+                entry.count++;
+                entry.year ??= year;
+                entry.artwork ||= song.artwork;
+                entry.added = Math.max(entry.added, added);
+            }
+            cards.push(...albums.values());
+        }
+        return cards.sort((a, b) =>
+            order === 'artist'
+                ? (a.artist || a.title).localeCompare(b.artist || b.title)
+                : order === 'year'
+                ? (a.year ?? 9999) - (b.year ?? 9999)
+                : b.added - a.added,
         );
-    }
-
+    }, [
+        dimension,
+        local,
+        starred,
+        library,
+        files,
+        history,
+        daily,
+        tasks,
+        nas,
+        order,
+        navigation,
+        t,
+    ]);
+    const metadata = (item: Entry) =>
+        [item.artist, item.year, t('media.songCount', { count: item.count })]
+            .filter(Boolean)
+            .join('  /  ');
+    const tab = (label: string, active: boolean, press: () => void) => (
+        <Pressable
+            key={label}
+            onPress={press}
+            hitSlop={space.xs}
+            style={{
+                paddingVertical: space.sm,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderColor: active ? colors.onSurface : 'transparent',
+            }}
+        >
+            <Text
+                allowFontScaling={false}
+                style={[
+                    typography.subtitle,
+                    {
+                        color: active
+                            ? colors.onSurface
+                            : colors.onSurfaceSecondary,
+                    },
+                ]}
+            >
+                {label}
+            </Text>
+        </Pressable>
+    );
+    const grid = mode === 'gallery';
+    const row = {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.md,
+        paddingHorizontal: layout.screenGutter,
+    } as const;
     return (
-        <ScrollView
+        <FlashList
+            key={mode + dimension}
+            data={mode === 'Shelf' ? [] : entries}
+            numColumns={grid ? 2 : 1}
+            keyExtractor={item => item.id}
             onScroll={handleScroll}
             scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
             contentContainerStyle={{
                 paddingTop: topContentPad,
                 paddingBottom: bottomPad,
             }}
-        >
-            {topSection}
-            <View style={styles.galleryGrid}>
-                {unifiedPlaylists.map(card => (
-                    <Pressable
-                        key={card.key}
-                        onPress={card.onPress}
-                        style={({ pressed }) => [
-                            styles.galleryTile,
-                            { width: cardTileSize },
-                            pressed ? styles.pressed : null,
-                        ]}
-                    >
-                        <MediaCover
-                            source={card.artwork}
-                            fallbackIcon={
-                                card.isFavorite ? 'heart-filled' : 'list-music'
-                            }
-                            size={cardTileSize}
-                            radius={16}
+            ListHeaderComponent={
+                <View>
+                    <LibraryQuickGrid
+                        favoriteCount={favorite?.musicCount ?? 0}
+                        historyCount={history.length}
+                        onOpenFavorite={() => {
+                            if (favorite)
+                                navigation.navigate('PlaylistDetail', {
+                                    id: favorite.id,
+                                });
+                        }}
+                    />
+                    <View style={[row, { flexWrap: 'wrap' }]}>
+                        {(['albums', 'lists'] as const).map(v =>
+                            tab(t(`home.disc.${v}`), dimension === v, () =>
+                                setDimension(v),
+                            ),
+                        )}
+                        <View style={{ flex: 1 }} />
+                        {(['Shelf', 'gallery', 'list'] as const).map(v =>
+                            tab(
+                                v === 'Shelf' ? v : t(`home.disc.${v}`),
+                                mode === v,
+                                () => setMode(v),
+                            ),
+                        )}
+                    </View>
+                    {mode === 'Shelf' && (
+                        <>
+                            <View style={[row, { flexWrap: 'wrap' }]}>
+                                {(['year', 'artist', 'recent'] as const).map(
+                                    v =>
+                                        tab(
+                                            t(`home.disc.${v}`),
+                                            order === v,
+                                            () => setOrder(v),
+                                        ),
+                                )}
+                            </View>
+                            <DiscShowcaseStage
+                                key={
+                                    order +
+                                    (entries.length > 3 ? 'wide' : 'short')
+                                }
+                                initialIndex={entries.length > 3 ? 2 : 0}
+                                mode="shelf"
+                                width={width}
+                                height={width * 0.92}
+                                items={entries.map((item, i) => ({
+                                    id: item.id,
+                                    title: item.title,
+                                    subtitle: metadata(item),
+                                    artwork: item.artwork,
+                                    year:
+                                        order === 'artist'
+                                            ? (item.artist || item.title).slice(
+                                                  0,
+                                                  2,
+                                              )
+                                            : order === 'year'
+                                            ? item.year ?? '—'
+                                            : item.added
+                                            ? new Date(item.added)
+                                                  .toISOString()
+                                                  .slice(5, 10)
+                                            : i + 1,
+                                    format: '',
+                                    reveal: true,
+                                }))}
+                                onSelectItem={item =>
+                                    entries.find(x => x.id === item.id)?.open()
+                                }
+                            />
+                        </>
+                    )}
+                    {!entries.length && (
+                        <Text
+                            allowFontScaling={false}
+                            style={[
+                                typography.editorialIndex,
+                                {
+                                    padding: layout.screenGutter,
+                                    color: colors.onSurfaceSecondary,
+                                },
+                            ]}
+                        >
+                            {t('media.songCount', { count: 0 })}
+                        </Text>
+                    )}
+                </View>
+            }
+            renderItem={({ item, index }) => (
+                <Pressable
+                    onPress={item.open}
+                    style={[
+                        row,
+                        {
+                            flexDirection: grid ? 'column' : 'row',
+                            alignItems: grid ? 'flex-start' : 'center',
+                            paddingVertical: space.md,
+                            borderBottomWidth: grid
+                                ? 0
+                                : StyleSheet.hairlineWidth,
+                            borderColor: colors.archiveHairline,
+                        },
+                    ]}
+                >
+                    {grid ? (
+                        <DiscJewelCase
+                            width={width / 2 - layout.screenGutter * 2}
+                            title={item.title}
+                            subtitle={item.artist}
+                            artwork={item.artwork}
                         />
-                        <View style={styles.galleryMeta}>
-                            <Text
-                                numberOfLines={1}
-                                style={[
-                                    styles.galleryTitle,
-                                    { color: colors.onSurface },
-                                ]}
-                            >
-                                {card.title}
-                            </Text>
-                            <Text
-                                numberOfLines={1}
-                                style={[
-                                    styles.gallerySub,
-                                    { color: colors.onSurfaceSecondary },
-                                ]}
-                            >
-                                {card.subtitle}
-                            </Text>
-                        </View>
-                    </Pressable>
-                ))}
-            </View>
-        </ScrollView>
+                    ) : (
+                        <Text
+                            allowFontScaling={false}
+                            style={[
+                                typography.editorialIndex,
+                                { color: colors.onSurfaceSecondary },
+                            ]}
+                        >
+                            {String(index + 1).padStart(2, '0')}
+                        </Text>
+                    )}
+                    <View
+                        style={{
+                            width: grid ? '100%' : undefined,
+                            flexShrink: 1,
+                        }}
+                    >
+                        <Text
+                            allowFontScaling={false}
+                            numberOfLines={1}
+                            style={[
+                                grid
+                                    ? typography.subtitle
+                                    : typography.editorialTrack,
+                                { color: colors.onSurface },
+                            ]}
+                        >
+                            {item.title}
+                        </Text>
+                        <Text
+                            allowFontScaling={false}
+                            numberOfLines={1}
+                            style={[
+                                typography.editorialMeta,
+                                { color: colors.onSurfaceSecondary },
+                            ]}
+                        >
+                            {metadata(item)}
+                        </Text>
+                    </View>
+                </Pressable>
+            )}
+        />
     );
 }
-
-const styles = StyleSheet.create({
-    topSection: {
-        gap: 18,
-        paddingBottom: 12,
-    },
-    sectionHeaderRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: layout.screenGutter + 2,
-    },
-    sectionHeading: {
-        fontSize: 17,
-        fontWeight: '700',
-    },
-    layoutToggleBtn: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    galleryGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        paddingHorizontal: layout.screenGutter,
-        columnGap: 14,
-        rowGap: 16,
-    },
-    galleryTile: {
-        marginBottom: 0,
-    },
-    pressed: {
-        opacity: 0.84,
-    },
-    galleryMeta: {
-        paddingTop: 7,
-        paddingHorizontal: 2,
-        gap: 2,
-    },
-    galleryTitle: {
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    gallerySub: {
-        fontSize: 12,
-    },
-    rowCardSlice: {
-        marginHorizontal: layout.screenGutter,
-        overflow: 'hidden',
-    },
-    radiusTop: {
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
-    },
-    radiusBottom: {
-        borderBottomLeftRadius: 24,
-        borderBottomRightRadius: 24,
-    },
-    rowDivider: {
-        height: 0.5,
-        marginLeft: 72,
-        marginRight: 16,
-    },
-});
+export { HomeLibraryPane };

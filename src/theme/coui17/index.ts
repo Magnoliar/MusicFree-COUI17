@@ -24,6 +24,11 @@ export {
     COUI_SHEET_SPRING,
     COUI_SLIDER_SPRING,
     COUI_SWITCH_SPRING,
+    DISC_WAVE_SNAP_SPRING,
+    DISC_CASE_HINGE_SPRING,
+    DISC_TILT_RETURN_SPRING,
+    DISC_MODE_MORPH_SPRING,
+    DISC_EASE_OUT_EXPO,
     computeCouiPressScale,
     folmeToReanimatedSpring,
 } from './motion';
