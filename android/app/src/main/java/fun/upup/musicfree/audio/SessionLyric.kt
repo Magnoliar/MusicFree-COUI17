@@ -63,6 +63,7 @@ object SessionLyric {
 
     /** 播放意图、停止、出错、切歌都会改变标题该不该显示歌词，底层播放器不会为此发元数据变更 */
     private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (enabled) publishNow() }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = refresh()
         override fun onPlaybackStateChanged(playbackState: Int) = refresh()
         override fun onPlayerError(error: PlaybackException) = refresh()
@@ -125,6 +126,10 @@ object SessionLyric {
         if (current.platform != state.platform || current.id != state.id) return null
         return current.text
     }
+
+    /** 通知与会话共用身份校验，暂停或尚未实际出声时清除 ticker。 */
+    fun notificationText(): String? =
+        if (player?.isPlaying == true) currentText(engineState()) else null
 
     private fun shouldShowInTitle(): Boolean {
         val state = engineState()

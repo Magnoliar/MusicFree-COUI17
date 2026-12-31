@@ -57,6 +57,10 @@ RCT_EXPORT_MODULE()
     // prefersHomeIndicatorAutoHidden，根 VC 是 RN 的，本桥不做（知情取舍），此处 no-op
 }
 
+- (void)triggerHaptic:(NSString *)style {
+    // iOS 侧保留契约兼容；具体触觉由 RN / UIKit 侧按设备策略处理。
+}
+
 #pragma mark - TurboModule
 
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:

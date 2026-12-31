@@ -58,6 +58,9 @@ export interface Spec extends TurboModule {
      * RN 的 StatusBar 只管状态栏、导航栏显隐 RN 未暴露，两栏要整体进出故收在此桥；iOS no-op
      */
     setImmersiveSystemBars(enabled: boolean): void;
+
+    /** 触发短促的系统触觉反馈（Android 走 VibratorManager，iOS 走 no-op 兼容实现） */
+    triggerHaptic(style: string): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('NativeSystem');

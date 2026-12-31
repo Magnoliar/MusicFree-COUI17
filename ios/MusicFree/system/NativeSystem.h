@@ -12,6 +12,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface NativeSystem : NSObject <NativeSystemSpec>
+- (void)triggerHaptic:(NSString *)style;
 @end
 
 NS_ASSUME_NONNULL_END

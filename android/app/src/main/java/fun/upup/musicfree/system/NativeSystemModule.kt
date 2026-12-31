@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import android.provider.Settings
@@ -270,6 +273,33 @@ class NativeSystemModule(private val reactContext: ReactApplicationContext) :
     override fun setImmersiveSystemBars(enabled: Boolean) {
         immersiveRequested = enabled
         applyImmersiveSystemBars(enabled)
+    }
+
+    override fun triggerHaptic(style: String) {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                reactContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                reactContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            } ?: return
+            if (!vibrator.hasVibrator()) return
+            val (effect, duration, amplitude) = when (style) {
+                "tick" -> Triple(VibrationEffect.EFFECT_TICK, 8L, 110)
+                "click" -> Triple(VibrationEffect.EFFECT_CLICK, 14L, 170)
+                "snap", "heavy" -> Triple(VibrationEffect.EFFECT_HEAVY_CLICK, 22L, 235)
+                else -> Triple(VibrationEffect.EFFECT_TICK, 8L, 110)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching { vibrator.vibrate(VibrationEffect.createPredefined(effect)) }
+                    .getOrElse {
+                        vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
+                    }
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
+            }
+        }
     }
 
     private fun applyImmersiveSystemBars(enabled: Boolean) {

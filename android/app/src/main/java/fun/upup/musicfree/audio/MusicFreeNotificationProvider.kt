@@ -1,9 +1,12 @@
 package `fun`.upup.musicfree.audio
 
+import android.app.Notification
 import android.content.Context
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -17,13 +20,48 @@ import `fun`.upup.musicfree.R
  * 所以自定义按钮统一声明溢出槽（默认会全部追加在下一首之后），再在这里把标记为 leading 的提到最前
  */
 @OptIn(UnstableApi::class)
-class MusicFreeNotificationProvider(context: Context) : DefaultMediaNotificationProvider(
+class MusicFreeNotificationProvider(context: Context) : MediaNotification.Provider {
+    private val delegate = ButtonNotificationProvider(context)
+
+    fun setSmallIcon(resourceId: Int) = delegate.setSmallIcon(resourceId)
+
+    override fun createNotification(
+        mediaSession: MediaSession,
+        mediaButtonPreferences: ImmutableList<CommandButton>,
+        actionFactory: MediaNotification.ActionFactory,
+        onNotificationChangedCallback: MediaNotification.Provider.Callback,
+    ): MediaNotification {
+        fun decorate(value: MediaNotification): MediaNotification {
+            val text = SessionLyric.notificationText()
+            value.notification.tickerText = text
+            // OEM 扩展位，AOSP 会忽略；保留 Media3 的媒体样式与全部控制操作。
+            val lyricFlags = 0x01000000 or 0x02000000
+            value.notification.flags = if (text != null) {
+                value.notification.flags or lyricFlags
+            } else value.notification.flags and lyricFlags.inv()
+            value.notification.flags = value.notification.flags or Notification.FLAG_ONLY_ALERT_ONCE
+            return value
+        }
+        return decorate(delegate.createNotification(
+            mediaSession, mediaButtonPreferences, actionFactory,
+            MediaNotification.Provider.Callback { onNotificationChangedCallback.onNotificationChanged(decorate(it)) },
+        ))
+    }
+
+    override fun handleCustomCommand(session: MediaSession, action: String, extras: Bundle): Boolean =
+        delegate.handleCustomCommand(session, action, extras)
+
+    override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
+        delegate.notificationChannelInfo
+}
+
+@OptIn(UnstableApi::class)
+private class ButtonNotificationProvider(context: Context) : DefaultMediaNotificationProvider(
     context,
     NotificationIdProvider { DEFAULT_NOTIFICATION_ID },
     DEFAULT_CHANNEL_ID,
     R.string.playback_channel_name,
 ) {
-
     override fun getMediaButtons(
         session: MediaSession,
         playerCommands: Player.Commands,
