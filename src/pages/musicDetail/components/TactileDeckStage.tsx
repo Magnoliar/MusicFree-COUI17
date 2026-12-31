@@ -8,7 +8,7 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { DiscCaseOpener } from '@/components/disc';
+import { DiscPlaybackStage } from '@/components/disc';
 import {
     PlaybackState,
     player,
@@ -17,15 +17,19 @@ import {
 } from '@/core/player';
 import { triggerHaptic } from '@/infra/haptics';
 
-type TactileVisualMode = 'cover' | 'disc';
+import { useDiscHeroProgress } from './DiscHeroTransition';
+
+type TactileVisualMode = 'cover' | 'disc' | 'metallic' | 'printed';
 function TactileDeckStage({
     size,
     title,
     artist,
     artwork,
     archived,
-    onCoverPress,
     trackKey,
+    format,
+    visualMode,
+    onVisualModeChange,
 }: {
     size: number;
     title: string;
@@ -33,10 +37,21 @@ function TactileDeckStage({
     artwork?: string;
     archived: boolean;
     trackKey: string;
+    format?: string;
+    visualMode?: Exclude<TactileVisualMode, 'cover'>;
+    onVisualModeChange?: (mode: Exclude<TactileVisualMode, 'cover'>) => void;
     onCoverPress?: () => void;
 }) {
     const [opened, setOpened] = useState(false);
+    const [localMode, setLocalMode] =
+        useState<Exclude<TactileVisualMode, 'cover'>>('disc');
+    const mode = visualMode ?? localMode;
+    const changeMode = (next: Exclude<TactileVisualMode, 'cover'>) => {
+        setLocalMode(next);
+        onVisualModeChange?.(next);
+    };
     const playing = usePlaybackState() === PlaybackState.Playing;
+    const heroProgress = useDiscHeroProgress();
     const canSkip = useCanSkipInQueue();
     const slide = useSharedValue(0);
     const incoming = useRef({
@@ -78,7 +93,11 @@ function TactileDeckStage({
     }, [trackKey, title, artist, artwork, archived]);
     return (
         <View>
-            <DiscCaseOpener
+            <DiscPlaybackStage
+                mode={mode}
+                heroProgress={heroProgress}
+                trackKey={display.trackKey}
+                format={format}
                 width={size}
                 exchange={slide}
                 title={display.title}
@@ -86,8 +105,18 @@ function TactileDeckStage({
                 artwork={display.artwork}
                 archiveState={display.archived ? 'archived' : 'streaming'}
                 opened={opened}
-                onOpenedChange={setOpened}
-                onDiscPress={onCoverPress}
+                onOpenedChange={value => {
+                    setOpened(value);
+                    if (value) changeMode('metallic');
+                }}
+                onDiscPress={() => {
+                    if (mode === 'disc') changeMode('metallic');
+                    else if (mode === 'metallic') changeMode('printed');
+                    else {
+                        changeMode('disc');
+                        setOpened(false);
+                    }
+                }}
                 onDiscSwipe={direction => {
                     if (!canSkip) return;
                     triggerHaptic('click');

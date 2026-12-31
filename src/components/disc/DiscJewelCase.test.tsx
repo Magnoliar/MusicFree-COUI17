@@ -4,11 +4,13 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { couiDarkColors, couiLightColors } from '@/theme/coui17/colors';
+import { discMaterials } from '@/theme/coui17/discMaterials';
 import { couiTypography } from '@/theme/coui17/typography';
 
 import { DiscCaseOpener } from './DiscCaseOpener';
 import { DiscDotWaveform } from './DiscDotWaveform';
 import { DiscJewelCase } from './DiscJewelCase';
+import { DiscMetallicLabel } from './DiscMetallicLabel';
 import { getDiscOptics } from './discOpticalShader';
 import { DiscShowcaseStage } from './DiscShowcaseStage';
 
@@ -25,6 +27,11 @@ jest.mock('react-native-svg', () => ({
     default: 'Svg',
     Path: 'Path',
     Circle: 'Circle',
+    Defs: 'Defs',
+    Stop: 'Stop',
+    LinearGradient: 'SvgGradient',
+    Text: 'SvgText',
+    TextPath: 'TextPath',
 }));
 jest.mock('react-native-gesture-handler', () => ({
     GestureDetector: 'Detector',
@@ -102,12 +109,14 @@ it.each([false, true])(
         expect(getDiscOptics()).toBeNull();
         expect([
             ...new Set(root.findAllByType(Text).map(n => n.props.children)),
-        ]).toEqual(['Archive', '2007']);
+        ]).toEqual(expect.arrayContaining(['Archive', '2007']));
         const gradients = root
             .findAllByType(LinearGradient)
             .map(n => n.props.colors);
         expect(gradients).toContainEqual(colors.jewelSpectrum);
-        expect(gradients.flat()).toContain(colors.archiveSpinePaper);
+        expect(gradients.flat()).toContain(
+            dark ? discMaterials.spine.black : discMaterials.spine.ivory,
+        );
         expect(gradients.flat()).toContain(colors.glassBorder);
     },
 );
@@ -124,6 +133,38 @@ it('闭盒时不分发盘面点击，展开后可点', () => {
     act(tap);
     expect(press).toHaveBeenCalledTimes(1);
 });
+
+it.each([false, true])(
+    '金属盘仅标注真实曲目信息，无封面的印画态回退蚀刻排版，暗色 %s',
+    dark => {
+        mockDark = dark;
+        const root = render(
+            <DiscMetallicLabel
+                diameter={300}
+                title="真实曲名"
+                artist="真实艺人"
+                trackKey="music/42"
+                format="FLAC"
+                printed
+            />,
+        );
+        expect(
+            root.findAll(node => node.props.children === '真实曲名').length,
+        ).toBeGreaterThan(0);
+        expect(
+            root.findAll(node => node.props.children === '真实艺人').length,
+        ).toBeGreaterThan(0);
+        expect(
+            root.findAll(node => node.props.children === 'FLAC').length,
+        ).toBeGreaterThan(0);
+        expect(JSON.stringify(tree.toJSON())).not.toMatch(
+            /copyright|reserved|compact disc|manufactured/i,
+        );
+        expect(JSON.stringify(tree.toJSON())).not.toContain(
+            String.fromCharCode(183),
+        );
+    },
+);
 
 it.each(['wave', 'shelf'] as const)(
     '%s 中心点击返回注入的唱片，外围点击不选中',

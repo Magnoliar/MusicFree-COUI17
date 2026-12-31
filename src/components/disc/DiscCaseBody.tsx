@@ -11,6 +11,7 @@ import sidewall from '@/assets/disc/jewel_sidewall.png';
 import tray from '@/assets/disc/jewel_tray_light.png';
 import { useCouiTheme } from '@/theme/coui17/CouiProvider';
 import { couiDimens } from '@/theme/coui17/dimens';
+import { discMaterials } from '@/theme/coui17/discMaterials';
 
 import { caseFaces, faceMatrix, rotateVertex, type CaseFace } from './discMesh';
 
@@ -34,12 +35,8 @@ function SolidFace({
         const yaw = light?.value.yaw ?? (light?.value.x ?? 0) * 22;
         const pitch = light?.value.pitch ?? -(light?.value.y ?? 0) * 18;
         const n = rotateVertex(face.normal, yaw, pitch);
-        const illumination = Math.max(
-            0.28,
-            0.55 + n[0] * -0.3 + n[1] * -0.4 + n[2] * 0.5,
-        );
         return {
-            opacity: n[2] > 0.001 ? illumination : 0,
+            opacity: n[2] > 0.001 ? 1 : 0,
             transform: [
                 {
                     matrix: faceMatrix(
@@ -65,7 +62,7 @@ function SolidFace({
                     left: (width - face.width) / 2,
                     top: (height - face.height) / 2,
                     borderColor: colors.jewelPlasticEdge,
-                    backgroundColor: colors.glassBorder,
+                    backgroundColor: discMaterials.spine.black,
                 },
                 pose,
             ]}
@@ -73,7 +70,7 @@ function SolidFace({
             <Image
                 source={face.name === 'back' ? tray : sidewall}
                 contentFit="fill"
-                style={StyleSheet.absoluteFill}
+                style={[StyleSheet.absoluteFill, styles.texture]}
             />
             <LinearGradient
                 colors={[
@@ -84,7 +81,19 @@ function SolidFace({
                 ]}
                 style={StyleSheet.absoluteFill}
             />
-            {face.name === 'left' ? binding : null}
+            {face.name === 'left' || face.name === 'right' ? binding : null}
+            <LinearGradient
+                colors={[
+                    colors.jewelPlasticGlint,
+                    'transparent',
+                    colors.jewelPlasticEdge,
+                    colors.jewelPlasticGlint,
+                ]}
+                locations={[0, 0.09, 0.9, 1]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+            />
         </Animated.View>
     );
 }
@@ -109,6 +118,7 @@ const DiscCaseBody = memo(function DiscCaseBodyView({
 });
 
 const styles = StyleSheet.create({
+    texture: { opacity: 0.35 },
     face: { position: 'absolute', borderWidth: couiDimens.dividerHairline },
 });
 export { DiscCaseBody };

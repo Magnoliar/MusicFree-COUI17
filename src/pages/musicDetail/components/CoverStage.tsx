@@ -76,7 +76,17 @@ export const CoverStage = memo(function CoverStageBase({
     const [visualMode, setVisualMode] = useState<TactileVisualMode>('disc');
     const t = useT();
     const cycleVisualMode = () =>
-        setVisualMode(v => (v === 'cover' ? 'disc' : 'cover'));
+        setVisualMode(
+            v =>
+                ((
+                    {
+                        disc: 'metallic',
+                        metallic: 'printed',
+                        printed: 'cover',
+                        cover: 'disc',
+                    } as const
+                )[v]),
+        );
     const [box, setBox] = useState({ w: 0, h: 0 });
     const fitted = Math.min(box.w, box.h);
     const size = maxSize === undefined ? fitted : Math.min(fitted, maxSize);
@@ -141,6 +151,9 @@ export const CoverStage = memo(function CoverStageBase({
                             </Pressable>
                         ) : size > 0 ? (
                             <TactileDeckStage
+                                visualMode={visualMode}
+                                onVisualModeChange={setVisualMode}
+                                format={qualityBadge}
                                 {...{
                                     artwork,
                                     title,

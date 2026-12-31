@@ -77,6 +77,7 @@ export const couiDimens = Object.freeze({
     listRowMinHeight: 56,
     dividerHairline: 0.5,
     discCaseRatio: 714 / 628,
+    discCaseDepthFraction: 14.2 / 142,
     discSpineFraction: 78 / 714,
     discCaseWidth: 196,
     discStageWidth: 380,

@@ -184,7 +184,8 @@ function DiscHeroLayer({
         },
     });
     const style = useAnimatedStyle(() => {
-        const p = progress?.value ?? 1;
+        const p = Math.max(0, Math.min(1, progress?.value ?? 1));
+        const arc = Math.sin(p * Math.PI);
         const page = Math.min(1, Math.max(0, pagerPosition?.value ?? 0));
         return {
             opacity: 1 - page,
@@ -211,7 +212,10 @@ function DiscHeroLayer({
                 },
                 { scale: 1 - page * 0.25 },
                 { perspective: width * 4 },
-                { rotateY: `${(1 - p) * 20 - page * 65}deg` },
+                { rotateX: `${(1 - p) * 55 - arc * 18}deg` },
+                { rotateY: `${(1 - p) * -28 + arc * 16 - page * 65}deg` },
+                { rotateZ: `${(1 - p) * -8 + arc * 5}deg` },
+                { scale: 1 + arc * 0.045 },
             ],
         };
     });
@@ -253,7 +257,10 @@ function DiscHeroSurface({
             });
             if (!measured.current) {
                 measured.current = true;
-                if (hero) hero.progress.value = withSpring(1, spring);
+                if (hero)
+                    hero.progress.value = withSpring(1, spring, done => {
+                        if (done) scheduleOnRN(triggerHaptic, 'snap');
+                    });
             }
         });
     useLayoutEffect(measure, [
@@ -274,9 +281,13 @@ function DiscHeroSurface({
     );
 }
 
+function useDiscHeroProgress() {
+    return useContext(HeroContext)?.progress;
+}
+
 const styles = StyleSheet.create({
     root: { flex: 1 },
     layer: { position: 'absolute' },
 });
 
-export { DiscHeroTransition, DiscHeroSurface, HeroFade };
+export { DiscHeroTransition, DiscHeroSurface, HeroFade, useDiscHeroProgress };

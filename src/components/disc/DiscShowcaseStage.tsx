@@ -96,6 +96,9 @@ const StageCase = memo(function StageCaseView({
         intensity: pose.value.highlight,
         yaw:
             pose.value.yaw -
+            31 *
+                (1 - morph.value) *
+                Math.max(0, 1 - Math.abs(index - position.value)) -
             (item.reveal
                 ? 32 *
                   morph.value *

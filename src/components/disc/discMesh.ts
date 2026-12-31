@@ -1,3 +1,5 @@
+import { couiDimens } from '@/theme/coui17/dimens';
+
 type Vec3 = readonly [number, number, number];
 interface CaseFace {
     name: 'back' | 'top' | 'bottom' | 'left' | 'right';
@@ -9,9 +11,9 @@ interface CaseFace {
     normal: Vec3;
 }
 
-// 实物尺寸 142 x 125 x 10.4 mm，前面位于 z=0，盒腔沿负 z 延伸。
+// 加厚至 14.2 mm 的展示盒，前面位于 z=0，盒腔沿负 z 延伸。
 function caseFaces(width: number, height: number): CaseFace[] {
-    const d = (width * 10.4) / 142;
+    const d = width * couiDimens.discCaseDepthFraction;
     return [
         {
             name: 'back',

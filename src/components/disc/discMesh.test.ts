@@ -1,12 +1,15 @@
 import { caseFaces, faceMatrix, rotateVertex } from './discMesh';
 
-it('实体盒采用毫米比例，侧壁与前后面共边', () => {
+it('加厚展示盒保持侧壁与前后面共边', () => {
     const faces = caseFaces(142, 125);
     expect(faces).toHaveLength(5);
     const right = faces.find(face => face.name === 'right')!;
-    expect(right.width).toBeCloseTo(10.4);
-    expect(right.center).toEqual([71, 0, -5.2]);
-    expect(faces.find(face => face.name === 'back')!.center[2]).toBe(-10.4);
+    expect(right.width).toBeCloseTo(14.2);
+    expect(right.center[0]).toBe(71);
+    expect(right.center[2]).toBeCloseTo(-7.1);
+    expect(faces.find(face => face.name === 'back')!.center[2]).toBeCloseTo(
+        -14.2,
+    );
 });
 
 it('侧转后正面消失而侧壁法线朝向镜头，翻背后背板朝前', () => {

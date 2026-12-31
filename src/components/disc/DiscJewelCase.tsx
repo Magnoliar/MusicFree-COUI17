@@ -18,12 +18,14 @@ import hub from '@/assets/disc/jewel_hub.png';
 import overlay from '@/assets/disc/jewel_lid_overlay.png';
 import trayDark from '@/assets/disc/jewel_tray_dark.png';
 import trayLight from '@/assets/disc/jewel_tray_light.png';
-import { couiDarkColors } from '@/theme/coui17/colors';
 import { useCouiTheme } from '@/theme/coui17/CouiProvider';
 import { couiDimens } from '@/theme/coui17/dimens';
+import { discMaterials } from '@/theme/coui17/discMaterials';
 
 import { DiscCaseBody } from './DiscCaseBody';
+import { DiscCaseCover } from './DiscCaseCover';
 import { discLayout } from './discGeometry';
+import { discLabelIdentity } from './discLabelGeometry';
 import { faceMatrix } from './discMesh';
 import { DiscOpticalLayer, type DiscLight } from './DiscOpticalLayer';
 
@@ -64,23 +66,25 @@ const DiscSpine = memo(function DiscSpineView({
     width = couiDimens.discCaseWidth,
     variant,
 }: DiscJewelCaseProps) {
-    const { colors } = useCouiTheme();
+    const { colors, isDark } = useCouiTheme();
     const { height, spine } = discLayout(width);
     const length = height * 0.965;
     const thickness = spine * 0.89;
-    const type = { fontSize: thickness * 0.46, color: colors.archiveSpineInk };
+    const ink = isDark ? discMaterials.spine.ivory : discMaterials.spine.ink;
+    const fill = isDark ? discMaterials.spine.black : discMaterials.spine.ivory;
+    const type = { fontSize: thickness * 0.43, color: ink };
     return (
         <View
             style={[
                 styles.center,
-                { width: spine, height, backgroundColor: colors.jewelTray },
+                { width: spine, height, backgroundColor: fill },
             ]}
         >
             <LinearGradient
                 colors={[
                     colors.jewelPlasticEdge,
-                    colors.archiveSpinePaper,
-                    colors.archiveSpinePaper,
+                    fill,
+                    fill,
                     colors.jewelPlasticEdge,
                 ]}
                 locations={[0, 0.1, 0.91, 1]}
@@ -103,7 +107,7 @@ const DiscSpine = memo(function DiscSpineView({
                     >
                         <Path
                             d={fibres}
-                            stroke={colors.archiveSpineInk}
+                            stroke={ink}
                             strokeWidth={0.16}
                             opacity={0.16}
                         />
@@ -120,7 +124,7 @@ const DiscSpine = memo(function DiscSpineView({
                     style={{
                         width: length * 0.045,
                         height: couiDimens.dividerHairline,
-                        backgroundColor: colors.error,
+                        backgroundColor: ink,
                     }}
                 />
                 <Text
@@ -129,6 +133,15 @@ const DiscSpine = memo(function DiscSpineView({
                     style={[type, styles.subtitle]}
                 >
                     {subtitle}
+                </Text>
+                <Text
+                    allowFontScaling={false}
+                    numberOfLines={1}
+                    style={[type, { fontSize: thickness * 0.3 }]}
+                >
+                    {discLabelIdentity(
+                        `${title}/${subtitle ?? ''}`,
+                    ).serial.slice(0, 4)}
                 </Text>
             </LinearGradient>
         </View>
@@ -192,12 +205,11 @@ const DiscTray = memo(function DiscTrayView({
         ],
     }));
     const shadow = useAnimatedStyle(() => ({
-        opacity: isDark ? 0.45 : 0.16,
-        filter: [{ blur: width * 0.035 }],
+        opacity: isDark ? 0.52 : 0.24,
         transform: [
             { translateX: -(light?.value.x ?? 0) * width * 0.065 },
-            { translateY: height * 0.13 - suspension.value * height * 0.015 },
-            { scale: 0.98 - suspension.value * 0.02 },
+            { translateY: -suspension.value * height * 0.015 },
+            { scaleX: 0.96 - Math.abs(light?.value.x ?? 0) * 0.16 },
             { skewX: `${(light?.value.x ?? 0) * -8}deg` },
         ],
     }));
@@ -266,10 +278,15 @@ const DiscTray = memo(function DiscTrayView({
                 <Animated.View
                     pointerEvents="none"
                     style={[
-                        StyleSheet.absoluteFill,
+                        styles.absolute,
                         {
-                            borderRadius: radius,
-                            backgroundColor: couiDarkColors.archiveCanvas,
+                            left: width * 0.04,
+                            top: height * 0.94,
+                            width: width * 0.92,
+                            height: height * 0.16,
+                            borderRadius: height,
+                            filter: [{ blur: width * 0.035 }],
+                            backgroundColor: discMaterials.shadow,
                         },
                         shadow,
                     ]}
@@ -279,33 +296,32 @@ const DiscTray = memo(function DiscTrayView({
                 <DiscCaseBody
                     {...{ width, height, light }}
                     binding={
-                        archived ? (
-                            <Animated.View
-                                style={[
-                                    {
-                                        position: 'absolute',
-                                        width: layout.spine,
-                                        height,
-                                        left:
-                                            ((width * 10.4) / 142 -
-                                                layout.spine) /
-                                            2,
-                                        transform: [
-                                            {
-                                                scaleX:
-                                                    (width * 10.4) /
-                                                    142 /
-                                                    layout.spine,
-                                            },
-                                        ],
-                                    },
-                                ]}
-                            >
-                                <DiscSpine
-                                    {...{ title, subtitle, width, variant }}
-                                />
-                            </Animated.View>
-                        ) : null
+                        <Animated.View
+                            style={[
+                                styles.absolute,
+                                {
+                                    width: layout.spine,
+                                    height,
+                                    left:
+                                        (width *
+                                            couiDimens.discCaseDepthFraction -
+                                            layout.spine) /
+                                        2,
+                                    transform: [
+                                        {
+                                            scaleX:
+                                                (width *
+                                                    couiDimens.discCaseDepthFraction) /
+                                                layout.spine,
+                                        },
+                                    ],
+                                },
+                            ]}
+                        >
+                            <DiscSpine
+                                {...{ title, subtitle, width, variant }}
+                            />
+                        </Animated.View>
                     }
                 />
             ) : null}
@@ -343,8 +359,8 @@ const DiscTray = memo(function DiscTrayView({
                                 borderRadius: diameter / 2,
                                 borderColor: colors.jewelPlasticEdge,
                                 backgroundColor: colors.archiveSpinePaper,
-                                opacity: archived ? 1 : 0.85,
                             },
+                            !archived && styles.streaming,
                         ]}
                     >
                         {artwork ? (
@@ -380,17 +396,19 @@ const DiscTray = memo(function DiscTrayView({
                         plastic={lid}
                     />
                     <View
-                        style={{
-                            position: 'absolute',
-                            left: left + diameter * 0.35,
-                            top: top + diameter * 0.35,
-                            width: diameter * 0.3,
-                            height: diameter * 0.3,
-                            borderRadius: diameter * 0.15,
-                            backgroundColor: archived
-                                ? colors.archiveCanvas
-                                : colors.jewelTray,
-                        }}
+                        style={[
+                            styles.absolute,
+                            {
+                                left: left + diameter * 0.35,
+                                top: top + diameter * 0.35,
+                                width: diameter * 0.3,
+                                height: diameter * 0.3,
+                                borderRadius: diameter * 0.15,
+                                backgroundColor: archived
+                                    ? colors.archiveCanvas
+                                    : colors.jewelTray,
+                            },
+                        ]}
                     />
                     <Image
                         source={archived ? hub : ring}
@@ -402,11 +420,12 @@ const DiscTray = memo(function DiscTrayView({
                     <Animated.View
                         style={[
                             StyleSheet.absoluteFill,
-                            { transformOrigin: 'left center' },
+                            styles.hinge,
                             close,
                             lidDepth,
                         ]}
                     >
+                        <DiscCaseCover width={width} artwork={artwork} />
                         <Image
                             source={overlay}
                             contentFit="fill"
@@ -457,6 +476,9 @@ const DiscJewelCase = memo(function DiscJewelCaseView(
 });
 
 const styles = StyleSheet.create({
+    streaming: { opacity: 0.85 },
+    absolute: { position: 'absolute' },
+    hinge: { transformOrigin: 'left center' },
     center: { alignItems: 'center', justifyContent: 'center' },
     paper: {
         transform: [{ rotate: '90deg' }],
@@ -464,8 +486,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'space-between',
     },
-    title: { width: '44%', fontWeight: '700', includeFontPadding: false },
-    subtitle: { width: '44%', textAlign: 'right', includeFontPadding: false },
+    title: { width: '42%', fontWeight: '700', includeFontPadding: false },
+    subtitle: { width: '30%', textAlign: 'right', includeFontPadding: false },
     tray: { overflow: 'hidden', borderWidth: couiDimens.dividerHairline },
     inner: {
         ...StyleSheet.absoluteFill,

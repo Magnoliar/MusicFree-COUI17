@@ -8,7 +8,7 @@
 
 ### 变更
 
-- 首页支持带景深的波浪与唱片架浏览，曲库提供专辑聚合和三种视图。透明立体唱片盒支持跟手掀盖、惯性启停、换碟、机械触觉和播放页连续进出。
+- 首页支持带景深的波浪与唱片架浏览，曲库提供专辑聚合和三种视图。加厚透明唱片盒展示完整封面、双侧印刷书脊与空间阴影，支持跟手掀盖、惯性启停、换碟和机械触觉；播放页可翻转切换金属蚀刻彩虹碟、印画碟与封面，进出与下拉返回采用连续三维翻转。
 
 - 调整浅色与深色主题的背景、文字对比度、分隔线和分段控件配色。
 
@@ -18,7 +18,7 @@
 
 ### Changed
 
-- Browse recommendations in Wave or Shelf mode with depth of field, explore albums in three library views, and interact with solid transparent CD cases, hinged lids, inertial spinning, disc exchanges, tactile feedback and continuous player transitions.
+- Browse recommendations in Wave or Shelf mode with depth of field and explore albums in three library views. Thicker transparent CD cases feature full covers, printed spines and spatial shadows, with hinged lids, inertial spinning, disc exchanges and tactile feedback. Flip between engraved metallic rainbow discs, printed discs and covers, with continuous 3D player entry and drag-to-dismiss transitions.
 
 - Updated backgrounds, text contrast, dividers and segmented controls in both light and dark themes.
 

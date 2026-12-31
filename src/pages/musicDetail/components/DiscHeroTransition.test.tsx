@@ -10,6 +10,8 @@ const mockBack = jest.fn();
 const mockDispatch = jest.fn();
 let mockRemove: (event: { data: { action: { type: string } } }) => void;
 const mockNavigation = { goBack: mockBack, dispatch: mockDispatch };
+const mockAnimatedStyles: (() => { transform?: Record<string, unknown>[] })[] =
+    [];
 jest.mock('react-native', () => {
     const actual = jest.requireActual('react-native');
     const React = jest.requireActual('react');
@@ -47,7 +49,12 @@ jest.mock('react-native-reanimated', () => ({
     default: { View: jest.requireActual('react-native').View },
     useSharedValue: (value: unknown) =>
         jest.requireActual('react').useRef({ value }).current,
-    useAnimatedStyle: (callback: () => unknown) => callback(),
+    useAnimatedStyle: (callback: () => unknown) => {
+        mockAnimatedStyles.push(
+            callback as (typeof mockAnimatedStyles)[number],
+        );
+        return callback();
+    },
     cancelAnimation: jest.fn(),
     withSpring: (
         value: number,
@@ -69,6 +76,7 @@ let renderer: ReactTestRenderer;
 afterEach(() => {
     act(() => renderer?.unmount());
     jest.clearAllMocks();
+    mockAnimatedStyles.length = 0;
 });
 
 function render() {
@@ -139,4 +147,40 @@ it('硬件返回沿同一回程结束后派发原始导航动作', () => {
     render();
     act(() => mockRemove({ data: { action: { type: 'GO_BACK' } } }));
     expect(mockDispatch).toHaveBeenCalledWith({ type: 'GO_BACK' });
+});
+
+it('拖至回程终点时仰俯 55 度并按原始屏幕坐标等比归位，取消后回正', () => {
+    const gesture = render();
+    const pose = () =>
+        mockAnimatedStyles
+            .map(style => style())
+            .find(style =>
+                style.transform?.some(transform => 'rotateX' in transform),
+            )!.transform!;
+    act(() => {
+        gesture.onActivate();
+        gesture.onUpdate({ translationY: 264 * 1.4 });
+    });
+    expect(pose()).toEqual(
+        expect.arrayContaining([
+            { rotateX: '55deg' },
+            { rotateZ: '-8deg' },
+            { translateX: -152 },
+            { translateY: 484 },
+            { scale: 0.12 },
+        ]),
+    );
+    act(() =>
+        gesture.onDeactivate({
+            translationY: 400,
+            velocityY: 900,
+            canceled: true,
+        }),
+    );
+    expect(
+        parseFloat(
+            String(pose().find(transform => 'rotateX' in transform)!.rotateX),
+        ),
+    ).toBeCloseTo(0);
+    expect(mockBack).not.toHaveBeenCalled();
 });
