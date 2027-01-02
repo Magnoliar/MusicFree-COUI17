@@ -1,86 +1,340 @@
-const $=s=>document.querySelector(s);
-const time=seconds=>`${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}`;
-function createUI(actions) {
-  document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>actions.mode(b.dataset.mode));
-  document.querySelectorAll('[data-space]').forEach(b=>b.onclick=()=>actions.space(b.dataset.space));
-  document.querySelectorAll('[data-library]').forEach(b=>b.onclick=()=>actions.library(b.dataset.library));
-  document.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>actions.sort(b.dataset.sort));
-  $('#search').onclick=actions.search;$('#settings').onclick=actions.settings;$('#drawer').onclick=actions.drawer;
-  let drawerStart=0;$('#drawer').onpointerdown=e=>{drawerStart=e.clientY;};$('#drawer').onpointerup=e=>{if(drawerStart-e.clientY>28)actions.drawer();};
-  $('#enter').onclick=()=>actions.mode('player');$('#back').onclick=actions.back;
-  $('#lyrics-expand').onclick=actions.fullLyrics;$('#lyrics-shortcut').onclick=actions.fullLyrics;$('#lyrics-back').onclick=actions.closeLyrics;
-  $('#prev').onclick=()=>actions.step(-1);$('#next').onclick=()=>actions.step(1);
-  $('#prev-track').onclick=()=>actions.skip(-1);$('#next-track').onclick=()=>actions.skip(1);
-  $('#play').onclick=actions.play;$('#favorite').onclick=actions.favorite;$('#route').onclick=actions.route;
-  $('#more').onclick=actions.more;$('#queue').onclick=actions.queue;$('#similar').onclick=actions.similar;
-  $('#translation').onclick=()=>actions.translation();$('#lyric-search').onclick=actions.lyricSearch;
-  let lyricStart=null;
-  $('#liner').onpointerdown=e=>{lyricStart=e.clientY;};
-  $('#liner').onpointerup=e=>{if(lyricStart!==null&&Math.abs(e.clientY-lyricStart)>12)actions.lyricStep(Math.round((lyricStart-e.clientY)/25));lyricStart=null;};
-  $('#liner').onwheel=e=>{e.preventDefault();actions.lyricStep(Math.sign(e.deltaY));};
-  let fullStart=null;
-  $('#full-lines').onpointerdown=e=>{fullStart=e.clientY;};
-  $('#full-lines').onpointerup=e=>{if(fullStart!==null&&Math.abs(e.clientY-fullStart)>12)actions.lyricStep(Math.round((fullStart-e.clientY)/28));fullStart=null;};
-  $('#full-lines').onwheel=e=>{e.preventDefault();actions.lyricStep(Math.sign(e.deltaY));};
-  $('#waveform').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);actions.seekAt(e.currentTarget,e.clientX);};
-  $('#waveform').onpointermove=e=>{if(e.buttons)actions.seekAt(e.currentTarget,e.clientX);};
-  $('#waveform').onpointerup=actions.seekCommit;
-  $('#waveform').onkeydown=e=>{if(['ArrowRight','ArrowLeft','Home','End'].includes(e.key)){e.preventDefault();actions.seekKey(e.key);}};
-  const ticks=$('#ticks'),wave=$('#waveform');
-  function size(c){const rect=c.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);const w=Math.round(rect.width*dpr),h=Math.round(rect.height*dpr);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}return [c.getContext('2d'),rect.width,rect.height,dpr];}
-  function renderLines(target,lyrics,index,full){
-    target.replaceChildren();
-    if(!lyrics?.length){
-      ['Desert radio','Glass garden','Parallel lines','Velvet sky','Still life','Blue distance'].forEach((title,i)=>{
-        const row=document.createElement('button');row.className='lyric-row';row.textContent=title;row.onclick=()=>actions.step(i%2?1:-1);target.append(row);
-      });return;
-    }
-    const start=Math.max(0,index-5),end=Math.min(lyrics.length,index+6);
-    for(let i=start;i<end;i++){
-      const line=lyrics[i],row=document.createElement('button');row.className='lyric-row';row.classList.toggle('active',i===index);
-      row.style.setProperty('--distance',Math.abs(i-index));row.textContent=typeof line==='string'?line:(line.text||'');
-      if(typeof line==='object')row.onclick=()=>actions.seekTo(Number(line.time)||0);target.append(row);
-    }
-    if(full)target.style.setProperty('--lyric-index',String(index));
-  }
-  return {
-    theme(theme){document.documentElement.dataset.theme=theme;},
-    update(state,item){
-      const player=state.mode==='player'||state.mode==='lyrics';$('#collection-ui').hidden=player;$('#modes').hidden=player;$('#player-ui').hidden=!player;
-      $('header').hidden=player;
-      document.body.classList.toggle('lyrics-mode',state.mode==='lyrics');
-      $('#library-options').hidden=player||state.space!=='library';$('#full-lyrics').hidden=state.mode!=='lyrics';$('.player-bottom').hidden=state.mode==='lyrics';$('#liner').hidden=state.mode==='lyrics';$('#back').hidden=state.mode==='lyrics';
-      document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===state.collectionMode)));
-      document.querySelectorAll('[data-space]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.space===state.space)));
-      document.querySelectorAll('[data-library]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.library===state.libraryKind)));
-      document.querySelectorAll('[data-sort]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.sort===state.scaleSort)));
-      $('#index').textContent=String(state.active+1).padStart(2,'0');$('#total').textContent=String(state.count).padStart(2,'0');
-      const idxText=`${String(state.active+1).padStart(2,'0')} / ${String(state.count).padStart(2,'0')}`;
-      $('#artist').textContent=item.artist;$('#catalog').textContent=item.quality||item.format||idxText;$('#year').textContent=item.year;
-      $('#album').textContent=item.title;$('#album').classList.toggle('long',item.title.length>16);
-      $('#player-title').textContent=item.title;$('#player-artist').textContent=`${item.artist} / ${item.year}`;
-      $('#duration').textContent=time(item.duration);$('#route').textContent=item.quality||item.format||'在线';
-      $('#favorite').textContent=state.favorite?'♥':'♡';$('#favorite').classList.toggle('selected',state.favorite);
-      $('#play').setAttribute('aria-label',state.playing?'暂停':'播放');$('#play path').setAttribute('d',state.playing?'M7 5H10V19H7ZM14 5H17V19H14Z':'M8 5L19 12L8 19Z');
-      renderLines($('#liner-lines'),state.lyrics,state.activeLyricIndex,false);renderLines($('#full-lines'),state.lyrics,state.activeLyricIndex,true);
-    },
-    draw(state,item){
-      const light=state.theme==='light';
-      if(state.mode!=='player'&&state.mode!=='lyrics'){
-        const [g,w,h,dpr]=size(ticks);g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
-        const spacing=40,offset=(state.scroll-state.active)*spacing;
-        for(let i=-16;i<=16;i++){const x=w/2+i*spacing/5-offset,curve=9*Math.pow((x-w/2)/(w/2),2),major=i%5===0,center=i===0;
-          g.strokeStyle=center?(light?'#222b20':'#d8ed9c'):(light?'#c3c6c0':'#3e413c');g.beginPath();g.moveTo(x,49-curve);g.lineTo(x,49-curve-(major?12:5));g.stroke();
-          if(major){const n=state.active+i/5;if(n>=0&&n<state.count){g.fillStyle=center?(light?'#1a2017':'#f1f1e8'):(light?'#9c9f96':'#6d7268');g.textAlign='center';g.font='9px monospace';g.fillText(String(n+1).padStart(2,'0'),x,24-curve);}}
-        }
-        g.strokeStyle=light?'#e2e4df':'#252823';g.beginPath();for(let x=0;x<=w;x+=2)g.lineTo(x,50-9*Math.pow((x-w/2)/(w/2),2));g.stroke();
-      }else if(state.mode==='player'){
-        const [g,w,h,dpr]=size(wave);g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);const progress=state.elapsed/item.duration;
-        for(let x=2;x<w;x+=3.5){const amp=2+Math.floor((.5+.5*Math.sin(x*.071+1.4)*Math.cos(x*.17))*(4+Math.sin(x*.034)*2));g.fillStyle=x/w<progress?(light?'#202b21':'#e1edb2'):(light?'#a1a79e':'#636b60');for(let j=-amp;j<=amp;j++)g.fillRect(x,h/2+j*2.7,1.5,1.5);}
-        $('#elapsed').textContent=time(state.elapsed);wave.setAttribute('aria-valuenow',String(Math.round(progress*100)));
-      }
-    },
-  };
-}
-export { createUI };
+/**
+ * 浏览舞台底部可交互弧形标尺：
+ * 1. 通过 ResizeObserver 缓存尺寸，rAF 内零 getBoundingClientRect 调用、零强制同步回流；
+ * 2. 脏标记驱动重绘，静止帧 0 次 Canvas 绘制；
+ * 3. 内置 2.5 倍速跟手扫碟手势，每跨过一张唱片立即触发 tick 触觉反馈。
+ */
+function createRulerUI(actions) {
+    const rulerEl = document.querySelector('#ruler');
+    const ticksCanvas = document.querySelector('#ticks');
+    const ctx = ticksCanvas.getContext('2d');
 
+    let cachedWidth = 0;
+    let cachedHeight = 0;
+    let cachedLeft = 0;
+    let cachedDpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dirty = true;
+
+    // 缓存上次绘制快照，完全一致时跳过绘制
+    let lastScroll = Number.NaN;
+    let lastActive = -1;
+    let lastCount = -1;
+    let lastLayout = '';
+    let lastDark = null;
+    let lastPlayingIndex = -2;
+
+    function updateCachedBounds(width, height) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(0, Math.round(width));
+        const h = Math.max(0, Math.round(height));
+        const pixelW = Math.round(w * dpr);
+        const pixelH = Math.round(h * dpr);
+        if (ticksCanvas.width !== pixelW || ticksCanvas.height !== pixelH) {
+            ticksCanvas.width = pixelW;
+            ticksCanvas.height = pixelH;
+        }
+        cachedWidth = w;
+        cachedHeight = h;
+        cachedDpr = dpr;
+        dirty = true;
+    }
+
+    if (typeof ResizeObserver === 'function') {
+        const observer = new ResizeObserver(entries => {
+            const entry = entries[0];
+            if (!entry) return;
+            updateCachedBounds(
+                entry.contentRect.width,
+                entry.contentRect.height,
+            );
+            actions.onResize?.();
+        });
+        observer.observe(rulerEl);
+    } else {
+        updateCachedBounds(window.innerWidth, 54);
+        window.addEventListener('resize', () => {
+            updateCachedBounds(window.innerWidth, 54);
+            actions.onResize?.();
+        });
+    }
+
+    // 2.5 倍速交互扫碟手势状态（常规舞台 95px/张，标尺 38px/张）
+    let scrub = null;
+    const SCRUB_PX_PER_RECORD = 38;
+    const TICK_SPACING = 40;
+
+    rulerEl.addEventListener('pointerdown', e => {
+        const count = actions.getCount();
+        if (count <= 0) return;
+        e.stopPropagation();
+        rulerEl.setPointerCapture(e.pointerId);
+        // 仅在交互起点读一次 left，绝不在 rAF 或 pointermove 中触发回流
+        cachedLeft = rulerEl.getBoundingClientRect().left;
+        scrub = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            moved: 0,
+            startScroll: actions.getScroll(),
+        };
+        actions.onScrubStart();
+    });
+
+    rulerEl.addEventListener('pointermove', e => {
+        if (!scrub || e.pointerId !== scrub.pointerId) return;
+        e.stopPropagation();
+        const dx = e.clientX - scrub.startX;
+        scrub.moved = Math.max(scrub.moved, Math.abs(dx));
+        const nextScroll =
+            scrub.startScroll +
+            (scrub.startX - e.clientX) / SCRUB_PX_PER_RECORD;
+        actions.onScrubMove(nextScroll);
+    });
+
+    function finishScrub(e, cancelled) {
+        if (!scrub || e.pointerId !== scrub.pointerId) return;
+        e.stopPropagation();
+        const wasTap = !cancelled && scrub.moved < 6;
+        const tapX = e.clientX;
+        scrub = null;
+        if (wasTap && cachedWidth > 0) {
+            const offsetSteps = Math.round(
+                (tapX - cachedLeft - cachedWidth * 0.5) / TICK_SPACING,
+            );
+            actions.onScrubTap(offsetSteps);
+        } else {
+            actions.onScrubEnd();
+        }
+    }
+
+    rulerEl.addEventListener('pointerup', e => finishScrub(e, false));
+    rulerEl.addEventListener('pointercancel', e => finishScrub(e, true));
+
+    return {
+        setTheme(isDark) {
+            document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta)
+                meta.setAttribute('content', isDark ? '#08090B' : '#F6F5F1');
+            dirty = true;
+        },
+
+        markDirty() {
+            dirty = true;
+        },
+
+        draw(state, playingIndex) {
+            const count = state.count;
+            rulerEl.hidden = count <= 0;
+            if (count <= 0 || cachedWidth <= 0 || cachedHeight <= 0) return;
+
+            const changed =
+                dirty ||
+                Math.abs(state.scroll - lastScroll) > 0.0005 ||
+                state.active !== lastActive ||
+                count !== lastCount ||
+                state.layoutMode !== lastLayout ||
+                state.isDark !== lastDark ||
+                playingIndex !== lastPlayingIndex;
+
+            if (!changed) return;
+
+            dirty = false;
+            lastScroll = state.scroll;
+            lastActive = state.active;
+            lastCount = count;
+            lastLayout = state.layoutMode;
+            lastDark = state.isDark;
+            lastPlayingIndex = playingIndex;
+
+            const w = cachedWidth;
+            const h = cachedHeight;
+            const halfW = w * 0.5;
+            const light = !state.isDark;
+
+            ctx.setTransform(cachedDpr, 0, 0, cachedDpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            const spacing = TICK_SPACING;
+            const baseIndex = Math.round(state.scroll);
+            const fracOffset = (state.scroll - baseIndex) * spacing;
+            const baseY = h - 7;
+            const accentColor = light ? '#243122' : '#D8ED9C';
+            const majorColor = light ? '#A6AAA3' : '#4E524C';
+            const minorColor = light ? '#C9CCC6' : '#323531';
+            const textActiveColor = light ? '#181A18' : '#F4F3EF';
+            const textMutedColor = light ? '#8E928A' : '#6D7169';
+
+            ctx.lineWidth = 1;
+            ctx.textAlign = 'center';
+            ctx.font = '600 9px monospace';
+
+            const halfSubTicks = Math.min(
+                25,
+                Math.ceil(halfW / (spacing / 5)) + 2,
+            );
+            for (let i = -halfSubTicks; i <= halfSubTicks; i += 1) {
+                const x = halfW + (i * spacing) / 5 - fracOffset;
+                if (x < -12 || x > w + 12) continue;
+                const norm = (x - halfW) / Math.max(1, halfW);
+                const curve = 9 * norm * norm;
+                const isMajor = i % 5 === 0;
+                const recordIndex = isMajor ? baseIndex + i / 5 : -1;
+                const isCenter = isMajor && recordIndex === state.active;
+
+                if (isMajor && (recordIndex < 0 || recordIndex >= count)) {
+                    continue;
+                }
+
+                ctx.strokeStyle = isCenter
+                    ? accentColor
+                    : isMajor
+                    ? majorColor
+                    : minorColor;
+                ctx.beginPath();
+                ctx.moveTo(x, baseY - curve);
+                ctx.lineTo(
+                    x,
+                    baseY - curve - (isCenter ? 14 : isMajor ? 11 : 5),
+                );
+                ctx.stroke();
+
+                if (isMajor) {
+                    ctx.fillStyle = isCenter ? textActiveColor : textMutedColor;
+                    ctx.fillText(
+                        String(recordIndex + 1).padStart(2, '0'),
+                        x,
+                        baseY - 22 - curve,
+                    );
+
+                    // 正在播放的曲目仅在对应刻度上方点缀一枚极克制的微圆点，绝不劫持焦点
+                    if (recordIndex === playingIndex) {
+                        ctx.fillStyle = accentColor;
+                        ctx.beginPath();
+                        ctx.arc(x, baseY - 33 - curve, 2.2, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+
+            // 弧形基线
+            ctx.strokeStyle = light ? '#DCDED9' : '#252825';
+            ctx.beginPath();
+            for (let x = 0; x <= w; x += 4) {
+                const norm = (x - halfW) / Math.max(1, halfW);
+                const y = baseY + 1 - 9 * norm * norm;
+                if (x === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        },
+    };
+}
+
+/**
+ * 10px 方向轴锁浏览手势状态机：
+ * 水平拖动 = 1:1 跟手滑碟与惯性甩动；轻点侧碟 = 聚焦；轻点居中碟 = 100ms 轻抬反馈 + openItem；
+ * 上甩居中碟 (dy < -95) = 实时上抬预览 + dislikeItem；顶部下拉 (startY < 25%H, dy > 75) = refresh。
+ */
+function bindStageGestures(canvas, hooks) {
+    let drag = null;
+
+    canvas.addEventListener('pointerdown', e => {
+        if (drag || hooks.getCount() <= 0) return;
+        canvas.setPointerCapture(e.pointerId);
+        const hitIdx = hooks.pickItemIndex(e.clientX, e.clientY);
+        drag = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            lastX: e.clientX,
+            lastTime: e.timeStamp,
+            moved: 0,
+            lock: 'none',
+            velocityX: 0,
+            startScroll: hooks.getScroll(),
+            hitIndex: hitIdx,
+            isTopZone: e.clientY < hooks.getViewportHeight() * 0.25,
+            dislikeArmed: false,
+            refreshArmed: false,
+        };
+        hooks.onDragStart();
+    });
+
+    canvas.addEventListener('pointermove', e => {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        const dist = Math.hypot(dx, dy);
+        drag.moved = Math.max(drag.moved, dist);
+
+        if (drag.lock === 'none' && dist >= 10) {
+            if (Math.abs(dx) >= Math.abs(dy)) {
+                drag.lock = 'x';
+            } else if (dy > 0 && drag.isTopZone) {
+                drag.lock = 'refresh';
+            } else if (dy < 0 && drag.hitIndex === hooks.getActive()) {
+                drag.lock = 'dislike';
+            } else {
+                drag.lock = 'ignore';
+            }
+        }
+
+        if (drag.lock === 'x') {
+            const dt = Math.max(8, e.timeStamp - drag.lastTime);
+            const instantVel = ((drag.lastX - e.clientX) / dt) * 0.012;
+            drag.velocityX = drag.velocityX * 0.45 + instantVel * 0.55;
+            hooks.onHorizontalScroll(
+                drag.startScroll + (drag.startX - e.clientX) / 95,
+            );
+        } else if (drag.lock === 'dislike') {
+            const preview = Math.max(0, Math.min(1.35, -dy / 160));
+            hooks.onDislikePreview(preview);
+            if (!drag.dislikeArmed && dy < -95) {
+                drag.dislikeArmed = true;
+                hooks.haptic('tick');
+            } else if (drag.dislikeArmed && dy >= -85) {
+                drag.dislikeArmed = false;
+            }
+        } else if (drag.lock === 'refresh') {
+            const pull = Math.max(0, Math.min(0.55, dy / 170));
+            hooks.onRefreshPreview(pull);
+            if (!drag.refreshArmed && dy > 75) {
+                drag.refreshArmed = true;
+                hooks.haptic('tick');
+            } else if (drag.refreshArmed && dy <= 65) {
+                drag.refreshArmed = false;
+            }
+        }
+
+        drag.lastX = e.clientX;
+        drag.lastTime = e.timeStamp;
+    });
+
+    function finishDrag(e, cancelled) {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        const current = drag;
+        drag = null;
+        const dy = e.clientY - current.startY;
+        hooks.onDragEnd(current, dy, cancelled);
+    }
+
+    canvas.addEventListener('pointerup', e => finishDrag(e, false));
+    canvas.addEventListener('pointercancel', e => finishDrag(e, true));
+
+    canvas.addEventListener(
+        'wheel',
+        e => {
+            e.preventDefault();
+            const step = Math.sign(e.deltaY || e.deltaX);
+            if (step) hooks.onWheelStep(step);
+        },
+        { passive: false },
+    );
+
+    return {
+        isActive: () => drag !== null,
+        getLock: () => (drag ? drag.lock : 'none'),
+    };
+}
+
+export { createRulerUI, bindStageGestures };

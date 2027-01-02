@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -29,6 +30,7 @@ import `fun`.upup.musicfree.specs.NativeSystemSpec
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.system.exitProcess
 
 /**
@@ -41,6 +43,27 @@ class NativeSystemModule(private val reactContext: ReactApplicationContext) :
 
     // 单线程够用：卷枚举是低频调用（扫描开始 / 打开目录浏览器 / 进扫描范围页）
     private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    // 触感反馈专用单线程执行器：彻底脱离 RN JS 线程执行振动 Binder IPC，避免高频扫碟卡顿
+    private val hapticExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "musicfree-haptic").apply { isDaemon = true }
+    }
+
+    // 线程安全懒加载并缓存系统 Vibrator 实例，避免每次触感重复查询系统服务与 hasVibrator
+    private val cachedVibrator: Vibrator? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                reactContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                reactContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.takeIf { it.hasVibrator() }
+        }.getOrNull()
+    }
+
+    // 高频 tick 节流时间点（毫秒，基于单调时钟 SystemClock.elapsedRealtime；-1L 表示尚未触发）
+    private val lastTickAtMs = AtomicLong(-1L)
 
     /**
      * 当前是否处于沉浸请求态。API < 30 的 compat 实现落在 systemUiVisibility 老路，那套标志在窗口失焦
@@ -63,6 +86,8 @@ class NativeSystemModule(private val reactContext: ReactApplicationContext) :
         // 那些请求的 Promise 就永远不会 resolve 也不会 reject。放它们跑到、
         // 看见 destroyed 立刻 reject 即可（枚举本身很短，不值得强行打断）
         ioExecutor.shutdown()
+        // 触感任务无 Promise 依赖，模块销毁时直接停掉排队振动即可
+        hapticExecutor.shutdownNow()
         reactContext.removeLifecycleEventListener(this)
         super.invalidate()
     }
@@ -276,28 +301,58 @@ class NativeSystemModule(private val reactContext: ReactApplicationContext) :
     }
 
     override fun triggerHaptic(style: String) {
+        if (destroyed) return
+        val isTick = style != "click" && style != "snap" && style != "heavy"
+        if (isTick && shouldCoalesceTick(SystemClock.elapsedRealtime())) {
+            return
+        }
+        try {
+            hapticExecutor.execute {
+                if (destroyed) return@execute
+                performHaptic(style)
+            }
+        } catch (_: RejectedExecutionException) {
+            // 模块销毁后忽略迟到的触感请求
+        }
+    }
+
+    /** 18ms 节流合并窗口：高频拨盘或滑碟触发的 tick 自动合并，不浪费马达与线程队列 */
+    private fun shouldCoalesceTick(nowMs: Long): Boolean {
+        while (true) {
+            val prev = lastTickAtMs.get()
+            if (prev >= 0L && nowMs - prev < TICK_COALESCE_WINDOW_MS) {
+                return true
+            }
+            if (lastTickAtMs.compareAndSet(prev, nowMs)) {
+                return false
+            }
+        }
+    }
+
+    /** 在专用后台线程中执行实际振动调用，严格按 API 29 / API 26 / API 24-25 分级守卫 */
+    private fun performHaptic(style: String) {
         runCatching {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                reactContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                reactContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            } ?: return
-            if (!vibrator.hasVibrator()) return
-            val (effect, duration, amplitude) = when (style) {
-                "tick" -> Triple(VibrationEffect.EFFECT_TICK, 8L, 110)
-                "click" -> Triple(VibrationEffect.EFFECT_CLICK, 14L, 170)
-                "snap", "heavy" -> Triple(VibrationEffect.EFFECT_HEAVY_CLICK, 22L, 235)
-                else -> Triple(VibrationEffect.EFFECT_TICK, 8L, 110)
+            val vibrator = cachedVibrator ?: return
+            val (duration, amplitude) = when (style) {
+                "click" -> 14L to 170
+                "snap", "heavy" -> 22L to 235
+                else -> 8L to 110
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                runCatching { vibrator.vibrate(VibrationEffect.createPredefined(effect)) }
+                val predefinedEffect = when (style) {
+                    "click" -> VibrationEffect.EFFECT_CLICK
+                    "snap", "heavy" -> VibrationEffect.EFFECT_HEAVY_CLICK
+                    else -> VibrationEffect.EFFECT_TICK
+                }
+                runCatching { vibrator.vibrate(VibrationEffect.createPredefined(predefinedEffect)) }
                     .getOrElse {
                         vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
                     }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
             } else {
                 @Suppress("DEPRECATION")
-                vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude))
+                vibrator.vibrate(duration)
             }
         }
     }
@@ -342,5 +397,8 @@ class NativeSystemModule(private val reactContext: ReactApplicationContext) :
 
         /** app 私有外部目录里的固定段，用于反推卷根（R 以前的卷枚举路径） */
         private const val ANDROID_DATA_SEGMENT = "/Android/data/"
+
+        /** 高频 tick 振动合并窗口（毫秒） */
+        private const val TICK_COALESCE_WINDOW_MS = 18L
     }
 }

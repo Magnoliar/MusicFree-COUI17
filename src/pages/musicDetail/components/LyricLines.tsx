@@ -44,9 +44,13 @@ interface LyricLinesProps {
     /** 主行的普通色与高亮色 */
     dimColor: string;
     activeColor: string;
+    /** 可选：紧邻当前句（距离 1）的纯透明度衰减色（如 0.52），不传时与 dimColor 一致 */
+    nearDimColor?: string;
     /** 背景人声的普通色与高亮色 */
     backgroundDimColor: string;
     backgroundActiveColor: string;
+    /** 可选：背景人声距离 1 邻句色 */
+    backgroundNearDimColor?: string;
     sizes: LyricTextSizes;
     /** 行的布局：y 是块内坐标 */
     onLineLayout: (index: number, y: number, height: number) => void;
@@ -54,6 +58,12 @@ interface LyricLinesProps {
     onChunkLayout: (chunk: number, y: number) => void;
     /** 音流式点句直达跳转 */
     onPressLine?: (index: number) => void;
+    /** 可选：当前行放大比例（默认 1.05） */
+    activeScale?: number;
+    /** 可选：当前行是否加粗 */
+    activeBold?: boolean;
+    /** 可选：排版对齐（默认 center，CD 书页用 left） */
+    align?: 'center' | 'left';
 }
 
 /** 字段含义同 LyricLinesProps，只是按块裁剪过：不属于本块的不传，没变的块 memo 才能命中 */
@@ -62,11 +72,36 @@ interface LyricChunkProps extends LyricLinesProps {
     chunk: number;
     /** 本块里的动画行，见 lib/lyricChunks 的 animatedKeysByChunk；没有是空串 */
     animated: string;
+    /** 本块内与当前行距离为 1 的邻句行号键（逗号分隔），未启用分级透明时为空串 */
+    nearKey: string;
+}
+
+function nearKeyForChunk(
+    activeIndex: number,
+    chunk: number,
+    enabled: boolean,
+): string {
+    if (!enabled || activeIndex < 0) {
+        return '';
+    }
+    const start = chunkStart(chunk);
+    const end = start + LYRIC_CHUNK_SIZE;
+    const prev = activeIndex - 1;
+    const next = activeIndex + 1;
+    const hits: number[] = [];
+    if (prev >= start && prev < end) {
+        hits.push(prev);
+    }
+    if (next >= start && next < end) {
+        hits.push(next);
+    }
+    return hits.join(',');
 }
 
 const LyricChunk = memo(function LyricChunkBase({
     chunk,
     animated,
+    nearKey,
     lines,
     activeIndex,
     clockedWindow,
@@ -74,15 +109,21 @@ const LyricChunk = memo(function LyricChunkBase({
     showTranslation,
     showRomanization,
     dimColor,
+    nearDimColor,
     activeColor,
     backgroundDimColor,
+    backgroundNearDimColor,
     backgroundActiveColor,
     sizes,
     onLineLayout,
     onChunkLayout,
     onPressLine,
+    activeScale,
+    activeBold,
+    align,
 }: LyricChunkProps) {
     const animatedLines = useMemo(() => parseAnimatedKey(animated), [animated]);
+    const nearLines = useMemo(() => parseAnimatedKey(nearKey), [nearKey]);
     /*
      * 本块是否已经提交过。之后才换成 PlainLyricLine 的行原本是静态行，要从 0 淡入（fadeIn）；
      * 随本块第一次渲染挂载的行直接处于目标状态——打开页面时当前行已经是高亮的。
@@ -107,13 +148,21 @@ const LyricChunk = memo(function LyricChunkBase({
             {lines.slice(from, from + LYRIC_CHUNK_SIZE).map((line, offset) => {
                 const i = from + offset;
                 const background = line.isBackground === true;
+                const isNear = nearLines.has(i);
+                const resolvedDimColor = background
+                    ? isNear && backgroundNearDimColor
+                        ? backgroundNearDimColor
+                        : backgroundDimColor
+                    : isNear && nearDimColor
+                    ? nearDimColor
+                    : dimColor;
                 const common = {
                     index: i,
                     line,
                     showTranslation,
                     showRomanization,
                     active: i === activeIndex,
-                    dimColor: background ? backgroundDimColor : dimColor,
+                    dimColor: resolvedDimColor,
                     activeColor: background
                         ? backgroundActiveColor
                         : activeColor,
@@ -124,6 +173,9 @@ const LyricChunk = memo(function LyricChunkBase({
                     attached: background && i > 0,
                     onLayout: onLineLayout,
                     onPress: onPressLine,
+                    ...(activeScale !== undefined ? { activeScale } : {}),
+                    ...(activeBold !== undefined ? { activeBold } : {}),
+                    ...(align !== undefined ? { align } : {}),
                 };
                 const clocked = clockedWindow?.lines[i - clockedWindow.from];
                 if (clocked) {
@@ -164,12 +216,14 @@ const LyricLines = memo(function LyricLinesBase({
         () => animatedKeysByChunk(animated),
         [animated],
     );
+    const hasNearFalloff = Boolean(shared.nearDimColor);
     return Array.from({ length: chunkCount(lines.length) }, (_, chunk) => (
         <LyricChunk
             key={chunk}
             {...shared}
             chunk={chunk}
             animated={animatedKeys.get(chunk) ?? ''}
+            nearKey={nearKeyForChunk(activeIndex, chunk, hasNearFalloff)}
             activeIndex={indexInChunk(activeIndex, chunk)}
             clockedWindow={windowInChunk(clockedWindow, chunk)}
         />

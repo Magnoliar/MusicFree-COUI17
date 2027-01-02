@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
 import { MediaCover } from '@/components/ui/MediaCover';
-import { useTrackNasStatus } from '@/core/nasHoarder';
+import { useTrackNasStatus } from '@/core/nasHoarderStore';
 import {
     toPlayableMusicItem,
     type RecommendedTrack,

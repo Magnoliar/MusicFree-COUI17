@@ -233,6 +233,9 @@ describe('配置值域校验', () => {
                 'nas.playbackStrategy',
                 ['online-first', 'nas-first', 'source-only'],
             ],
+            ['appearance.discoverLayoutMode', ['wave', 'shelf']],
+            ['appearance.libraryLayoutMode', ['shelf', 'wave']],
+            ['appearance.playerDefaultAnchor', ['auto', 'lyrics', 'disc']],
         ];
         for (const [key, members] of cases) {
             for (const member of members) {

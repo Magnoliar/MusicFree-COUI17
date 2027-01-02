@@ -3,16 +3,19 @@
  * 负责 MMKV 持久化水合、Jotai 响应式状态投影、80% 完播追踪与 3 秒限时无损直链探测
  */
 import { atom, useAtomValue } from 'jotai';
+import { selectAtom } from 'jotai/utils';
+import { useMemo } from 'react';
 
 import { getObject, setObject } from '@/infra/storage';
 import { withTimeout } from '@/infra/timer';
 import { atomStore } from '@/utils/atomStore';
-import { mediaKey } from '@/utils/media';
+import { mediaKey, parseMediaKey } from '@/utils/media';
 
 import {
     buildTrackSignature,
     isNavidromePlatformName,
     markTrackInNasLibrary,
+    playbackRouter,
 } from './playbackRouter';
 
 import type { HoardTriggerReason } from './nasIntakeClient';
@@ -88,6 +91,15 @@ const INITIAL_QUEUE_STATE: NasHoarderQueueState = {
 
 const queueStateAtom = atom<NasHoarderQueueState>(INITIAL_QUEUE_STATE);
 const trackStatusMapAtom = atom<Readonly<Record<string, TrackNasStatus>>>({});
+const STATIC_NONE_STATUS_ATOM = atom<TrackNasStatus>('none');
+const STATIC_IN_NAS_STATUS_ATOM = atom<TrackNasStatus>('in_nas');
+
+/** 支持直接传 mediaKey 字符串或 MediaRef / MusicItem 对象查询 NAS 入库态 */
+export type TrackNasLookupTarget =
+    | string
+    | (MediaRef & { title?: string; artist?: string })
+    | null
+    | undefined;
 
 /** 从 MMKV 恢复离线持久化队列与已入库集合 */
 function hydrateHoarderStorage(storage: MMKV): {
@@ -189,15 +201,105 @@ function useNasHoarderQueue(): NasHoarderQueueState {
     return useAtomValue(queueStateAtom);
 }
 
-/** 响应式读取指定曲目的 NAS 入库状态 */
-function useTrackNasStatus(ref?: MediaRef | null): TrackNasStatus {
-    const map = useAtomValue(trackStatusMapAtom);
-    if (!ref) {
-        return 'none';
+/** 规范化单曲 NAS 状态查询入参，提取稳定原始键，避免内联对象破坏选择器记忆 */
+function resolveNasLookupKeys(target: TrackNasLookupTarget): {
+    isNavidrome: boolean;
+    lookupKey: string | null;
+    signatureKey: string | null;
+} {
+    if (!target) {
+        return { isNavidrome: false, lookupKey: null, signatureKey: null };
     }
-    return isNavidromePlatformName(ref.platform)
-        ? 'in_nas'
-        : map[mediaKey(ref)] ?? 'none';
+    if (typeof target === 'string') {
+        const trimmed = target.trim();
+        if (!trimmed) {
+            return { isNavidrome: false, lookupKey: null, signatureKey: null };
+        }
+        const parsed = parseMediaKey(trimmed);
+        if (parsed && isNavidromePlatformName(parsed.platform)) {
+            return {
+                isNavidrome: true,
+                lookupKey: trimmed,
+                signatureKey: null,
+            };
+        }
+        return { isNavidrome: false, lookupKey: trimmed, signatureKey: null };
+    }
+    if (isNavidromePlatformName(target.platform)) {
+        return { isNavidrome: true, lookupKey: null, signatureKey: null };
+    }
+    const key = target.platform && target.id ? mediaKey(target) : null;
+    const sig = buildTrackSignature(target.title, target.artist) || null;
+    return { isNavidrome: false, lookupKey: key, signatureKey: sig };
+}
+
+/**
+ * 响应式读取指定曲目的 NAS 入库状态
+ * 使用按曲目隔离的 selectAtom，后台更新曲目 A 的囤囤鼠任务时绝不触发曲目 B 或首页重渲染
+ */
+function useTrackNasStatus(target?: TrackNasLookupTarget): TrackNasStatus {
+    const { isNavidrome, lookupKey, signatureKey } =
+        resolveNasLookupKeys(target);
+    const scopedAtom = useMemo(() => {
+        if (isNavidrome) {
+            return STATIC_IN_NAS_STATUS_ATOM;
+        }
+        if (!lookupKey && !signatureKey) {
+            return STATIC_NONE_STATUS_ATOM;
+        }
+        return selectAtom(trackStatusMapAtom, map => {
+            if (lookupKey) {
+                const byKey = map[lookupKey];
+                if (byKey !== undefined) {
+                    return byKey;
+                }
+            }
+            if (signatureKey) {
+                const bySig = map[signatureKey];
+                if (bySig !== undefined) {
+                    return bySig;
+                }
+            }
+            return 'none' as TrackNasStatus;
+        });
+    }, [isNavidrome, lookupKey, signatureKey]);
+    return useAtomValue(scopedAtom);
+}
+
+/**
+ * 命令式判定指定曲目是否已真实归档在 NAS 曲库中
+ * 统一读取 Navidrome 平台标记、囤囤鼠状态表与播放路由已知库集合，彻底取代伪造判断
+ */
+function isTrackArchivedInNas(item?: TrackNasLookupTarget): boolean {
+    if (!item) {
+        return false;
+    }
+    const { isNavidrome, lookupKey, signatureKey } = resolveNasLookupKeys(item);
+    if (isNavidrome) {
+        return true;
+    }
+    const map = atomStore.get(trackStatusMapAtom);
+    if (lookupKey && map[lookupKey] === 'in_nas') {
+        return true;
+    }
+    if (signatureKey && map[signatureKey] === 'in_nas') {
+        return true;
+    }
+    if (typeof item === 'string') {
+        const parsed = parseMediaKey(item);
+        return parsed
+            ? Boolean(playbackRouter?.isTrackKnownInNas(parsed))
+            : false;
+    }
+    if (item.platform && item.id) {
+        return Boolean(
+            playbackRouter?.isTrackKnownInNas(item, {
+                title: item.title,
+                artist: item.artist,
+            }),
+        );
+    }
+    return false;
 }
 
 /**
@@ -461,6 +563,7 @@ export {
     findEarliestRetryAt,
     findNextRunnableTask,
     hydrateHoarderStorage,
+    isTrackArchivedInNas,
     markTaskCompleted,
     markTaskFatal,
     markTaskRetryOrFail,

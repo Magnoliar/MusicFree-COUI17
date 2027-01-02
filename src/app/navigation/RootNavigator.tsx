@@ -21,6 +21,7 @@ import EditLyricScreen from '@/pages/editLyric';
 import EditPlaylistInfoScreen from '@/pages/editPlaylistInfo';
 import ErrorLogScreen from '@/pages/errorLog';
 import HistoryScreen from '@/pages/history';
+import HomeScreen from '@/pages/home';
 import LocalCollectionDetailScreen from '@/pages/localCollectionDetail';
 import LocalMusicScreen from '@/pages/localMusic';
 import MusicCommentsScreen from '@/pages/musicComments';
@@ -42,8 +43,6 @@ import ThemeEditorScreen from '@/pages/themeEditor';
 import TopListScreen from '@/pages/topList';
 import TopListDetailScreen from '@/pages/topListDetail';
 
-import { HomeDrawer } from './HomeDrawer';
-
 import type { DevStackParamList } from './routes';
 
 // dev 诊断路由并入导航类型，运行时仅 __DEV__ 注册（见下）
@@ -63,7 +62,8 @@ export function RootNavigator() {
                 freezeOnBlur: true,
             }}
         >
-            <Stack.Screen name="Home" component={HomeDrawer} />
+            {/* 首页直接挂载纯浏览舞台，移除隐形左侧抽屉消除边缘手势冲突 */}
+            <Stack.Screen name="Home" component={HomeScreen} />
             <Stack.Screen name="SearchPage" component={SearchPageScreen} />
             <Stack.Screen name="History" component={HistoryScreen} />
             <Stack.Screen name="LocalMusic" component={LocalMusicScreen} />
@@ -76,7 +76,12 @@ export function RootNavigator() {
                 component={DirectoryBrowserScreen}
             />
             <Stack.Screen name="ScanSettings" component={ScanSettingsScreen} />
-            <Stack.Screen name="MusicDetail" component={MusicDetailScreen} />
+            {/* 全站唯一统一播放页，以淡入衔接页内开盒弹性展开 */}
+            <Stack.Screen
+                name="MusicDetail"
+                component={MusicDetailScreen}
+                options={{ animation: 'fade' }}
+            />
             <Stack.Screen
                 name="MusicComments"
                 component={MusicCommentsScreen}

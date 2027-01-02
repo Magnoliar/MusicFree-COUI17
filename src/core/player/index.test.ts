@@ -3,6 +3,13 @@
  * 重点覆盖 MMKV 变更回调是**同步**的这一前提——守卫顺序错了会重复重解析、或让命令提前 resolve
  * 原生桥与 session / slots / resolver / cache / store 全部 mock，只留 Player 自身的编排逻辑
  */
+jest.mock('@/core/recommendFeedbackTracker', () => ({
+    recommendFeedbackTracker: {
+        onPauseOrStop: jest.fn(),
+        onManualSkipNext: jest.fn(),
+        onManualSkipPrevious: jest.fn(),
+    },
+}));
 jest.mock('@/native/audioEngine', () => ({
     audioEngine: {
         setCustomNotificationButtons: jest.fn(),
@@ -54,6 +61,8 @@ jest.mock('./slots', () => ({
         load = jest.fn(async () => undefined);
         seekTo = jest.fn(async () => undefined);
         resume = jest.fn(async () => undefined);
+        refreshNext = jest.fn(async () => undefined);
+        reset = jest.fn(async () => undefined);
         reloadCurrentWithPreferredQuality = mockReload;
         updateCurrentMeta = (item: unknown) => mockSlotUpdateMeta(item);
     },
@@ -92,6 +101,7 @@ jest.mock('./store', () => ({
     setProgress: jest.fn(),
     getProgress: () => ({ position: 0, duration: 0, buffered: 0 }),
     setPlaybackRate: jest.fn(),
+    setUpNextCount: jest.fn(),
 }));
 
 import { LOCAL_MEDIA_PLATFORM } from '@/utils/media';

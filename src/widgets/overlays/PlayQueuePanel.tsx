@@ -1,11 +1,8 @@
 /**
- * 播放队列浮层（面板可见标题「播放列表」，代码走 queue）：管理 / 概览当前播放队列
- * 头部固定工具栏（数量 + 循环模式 + 清空）+ 单行紧凑队列行（标题·歌手贴左，平台 Tag 与删除成组行尾）
- * 当前曲：primarySoft 整行底色 + 标题行首 inline 律动条（占最左位置、标题紧随）+ onPrimarySoft 标题；其余行标题从同一左缘起
- * 竖屏底部 sheet：内容区取窗口高比例的固定高度让 FlashList 有界虚拟滚动；横屏右侧全高：内容区 flex 撑满
- * 队列可被逐行删空（删除不关面板），故空态可达：内容区改显 ContentUnavailable
+ * 播放队列浮层（面板可见标题「播放列表」，代码走 queue）：管理与概览当前播放队列
+ * 支持尾部把手拖拽重排（player.moveInQueue）、优先待播区（Up Next）微标提示与清空队列二次确认
+ * 当前曲采用 primarySoft 整行底色与行首律动条，空态渲染 ContentUnavailable
  */
-import { FlashList } from '@shopify/flash-list';
 import { memo, useCallback, useMemo } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
@@ -17,6 +14,10 @@ import { IconButton } from '@/components/ui/IconButton';
 import { ListItem } from '@/components/ui/ListItem';
 import { Loading } from '@/components/ui/Loading';
 import { PlayingIndicator } from '@/components/ui/PlayingIndicator';
+import {
+    ReorderableList,
+    type ReorderableListRenderInfo,
+} from '@/components/ui/reorderableList';
 import { Tag } from '@/components/ui/Tag';
 import { Text } from '@/components/ui/Text';
 import {
@@ -27,112 +28,149 @@ import {
     usePlaybackState,
     useQueue,
     useRepeatMode,
+    useUpNextCount,
 } from '@/core/player';
-import { borderWidth, layout, space, useColors } from '@/design';
+import { borderWidth, layout, radius, space, useColors } from '@/design';
 import { useOrientation } from '@/hooks/useOrientation';
 import { useT } from '@/i18n';
+import { triggerHaptic } from '@/infra/haptics';
 import { isSameMediaRef, mediaKey } from '@/utils/media';
 import { firstNonBlank } from '@/utils/text';
+import { showConfirmDialog } from '@/widgets/overlays/ConfirmDialog';
 
 import type { OverlayProps } from '@/components/overlay';
 import type { IconName } from '@/components/ui/icons.generated';
 import type { MusicItem } from '@/types';
 
-/** 循环模式 → 头部按钮图标（与 musicDetail/PlayControls 各持一份，映射微小、用法不同，不强抽共享） */
+/** 循环模式对应的头部图标 */
 const REPEAT_ICON: Record<RepeatMode, IconName> = {
     [RepeatMode.Queue]: 'repeat',
     [RepeatMode.Single]: 'repeat-1',
     [RepeatMode.Shuffle]: 'shuffle',
 };
-/** 循环模式 → media.repeatMode.* 文案键 */
+
+/** 循环模式对应的文案键 */
 const REPEAT_LABEL: Record<RepeatMode, 'queue' | 'loop' | 'shuffle'> = {
     [RepeatMode.Queue]: 'queue',
     [RepeatMode.Single]: 'loop',
     [RepeatMode.Shuffle]: 'shuffle',
 };
 
-/** 竖屏内容区高度占窗口高的比例：给虚拟列表有界高度，同时留出上方内容与背景可见 */
+/** 竖屏内容区高度占窗口高的比例 */
 const PORTRAIT_CONTENT_RATIO = 0.62;
+/** 队列项固定行高（与 ListItem dense 48dp 对齐，确保整行高亮无上下白缝） */
+const QUEUE_ROW_HEIGHT = layout.listRowDenseMinHeight;
 
 interface QueueRowProps {
     item: MusicItem;
     isCurrent: boolean;
-    /** 当前曲且引擎正在播放：律动条跳动（暂停时静止）；非当前曲恒 false */
+    /** 当前曲且引擎正在播放时律动条跳动 */
     playing: boolean;
+    /** 位于优先待播区（Up Next）时展示轻量提示微标 */
+    isUpNext: boolean;
+    /** 拖拽悬浮副本高亮态 */
+    isDragging: boolean;
     onPlay: (item: MusicItem) => void;
     onRemove: (item: MusicItem) => void;
 }
 
-/**
- * 单行队列行：当前曲标题行首 inline 律动条（占最左位置）/ 其余行无前导 + 标题·歌手可点主区 + Tag·删除成组行尾
- * 文案在行内经 useT 自算，locale 切换随订阅重渲染（memo 比身份 + 显示字段 + 播放态 + 回调）
- */
+/** 单行队列项：支持播放高亮、优先待播微标与单曲移出 */
 const QueueRow = memo(
     function QueueRowBase({
         item,
         isCurrent,
         playing,
+        isUpNext,
+        isDragging,
         onPlay,
         onRemove,
     }: QueueRowProps) {
         const t = useT();
-        // 插件 DTO 不可信：展示字段非字符串 / 全空白一律当缺失
+        const colors = useColors();
         const title = firstNonBlank(item.title) ?? t('media.unknownTitle');
         const artist = firstNonBlank(item.artist);
-        // 行读屏名含标题·歌手·平台（Tag / 律动条自身 a11y 隐藏，由行名统一念）
-        // 当前曲身份由 ListItem 的 selected 语义播报，不在行名里重复前置
-        const a11yLabel = [title, artist, item.platform]
+        const a11yLabel = [
+            title,
+            artist,
+            isUpNext ? '优先待播' : '',
+            item.platform,
+        ]
             .filter(Boolean)
             .join('，');
         return (
-            <ListItem
-                dense
-                selected={isCurrent}
-                title={
-                    <Box row align="center">
-                        {isCurrent ? (
-                            <View style={styles.indicatorInline}>
-                                <PlayingIndicator animating={playing} />
-                            </View>
-                        ) : null}
-                        <Text
-                            size="md"
-                            color={isCurrent ? 'onPrimarySoft' : 'text'}
-                            numberOfLines={1}
-                            style={styles.title}
-                        >
-                            {title}
-                        </Text>
-                        {artist ? (
+            <View
+                style={[
+                    styles.rowWrap,
+                    isCurrent ? { backgroundColor: colors.primarySoft } : null,
+                    isDragging
+                        ? { backgroundColor: colors.surfaceVariant }
+                        : null,
+                ]}
+            >
+                <ListItem
+                    dense
+                    selected={isCurrent}
+                    title={
+                        <Box row align="center">
+                            {isCurrent ? (
+                                <View style={styles.indicatorInline}>
+                                    <PlayingIndicator animating={playing} />
+                                </View>
+                            ) : isUpNext ? (
+                                <View
+                                    style={[
+                                        styles.upNextChip,
+                                        { backgroundColor: colors.primarySoft },
+                                    ]}
+                                >
+                                    <Text
+                                        size="xs"
+                                        weight="medium"
+                                        color="onPrimarySoft"
+                                    >
+                                        待播
+                                    </Text>
+                                </View>
+                            ) : null}
                             <Text
-                                size="xs"
-                                color="textSecondary"
+                                size="md"
+                                color={isCurrent ? 'onPrimarySoft' : 'text'}
                                 numberOfLines={1}
-                                style={styles.artist}
+                                style={styles.title}
                             >
-                                {` - ${artist}`}
+                                {title}
                             </Text>
-                        ) : null}
-                    </Box>
-                }
-                trailing={
-                    <Box row align="center" gap="xs">
-                        <Tag label={item.platform} />
-                        <IconButton
-                            icon="x"
-                            size="sm"
-                            edgeAlign="end"
-                            accessibilityLabel={t(
-                                'playQueuePanel.a11y.remove',
-                                { title },
-                            )}
-                            onPress={() => onRemove(item)}
-                        />
-                    </Box>
-                }
-                accessibilityLabel={a11yLabel}
-                onPress={() => onPlay(item)}
-            />
+                            {artist ? (
+                                <Text
+                                    size="xs"
+                                    color="textSecondary"
+                                    numberOfLines={1}
+                                    style={styles.artist}
+                                >
+                                    {` - ${artist}`}
+                                </Text>
+                            ) : null}
+                        </Box>
+                    }
+                    trailing={
+                        <Box row align="center" gap="xs">
+                            <Tag label={item.platform} />
+                            <IconButton
+                                icon="x"
+                                size="sm"
+                                edgeAlign="end"
+                                accessibilityLabel={t(
+                                    'playQueuePanel.a11y.remove',
+                                    { title },
+                                )}
+                                onPress={() => onRemove(item)}
+                            />
+                        </Box>
+                    }
+                    accessibilityLabel={a11yLabel}
+                    onPress={() => onPlay(item)}
+                />
+            </View>
         );
     },
     (prev, next) =>
@@ -142,6 +180,8 @@ const QueueRow = memo(
         prev.item.platform === next.item.platform &&
         prev.isCurrent === next.isCurrent &&
         prev.playing === next.playing &&
+        prev.isUpNext === next.isUpNext &&
+        prev.isDragging === next.isDragging &&
         prev.onPlay === next.onPlay &&
         prev.onRemove === next.onRemove,
 );
@@ -149,7 +189,6 @@ const QueueRow = memo(
 function PlayQueuePanelView({ close }: OverlayProps<void, void>) {
     const t = useT();
     const colors = useColors();
-    // 进场动画放完才为真：期间只显 loading，把重队列列表推迟到开场后再渲染
     const { entered, contentMaxHeight } = useOverlayStatus();
     const orientation = useOrientation();
     const { height: windowHeight } = useWindowDimensions();
@@ -157,29 +196,29 @@ function PlayQueuePanelView({ close }: OverlayProps<void, void>) {
     const current = useCurrentMusic();
     const repeatMode = useRepeatMode();
     const playbackState = usePlaybackState();
+    const upNextCount = useUpNextCount();
     const landscape = orientation === 'landscape';
-    // 仅「引擎实际在播」才让律动条跳动；缓冲 / 暂停 / 停止都静止
     const isPlaying = playbackState === PlaybackState.Playing;
-    // 竖屏内容整体高度：期望占比，但收敛到壳给出的内容区上限之内，
-    // 避免固定高在矮窗 / 大 inset 下溢出被壳裁切、末行遮挡；横屏交给 flex 撑满
+    const currentIndex =
+        current != null
+            ? queue.findIndex(item => isSameMediaRef(item, current))
+            : -1;
+
     const portraitHeight = Math.min(
         windowHeight * PORTRAIT_CONTENT_RATIO,
         contentMaxHeight ?? windowHeight,
     );
 
-    // 打开滚到当前曲：推迟到进场结束、列表真正挂载那刻再取下标（进场期间切歌不致旧下标失准）
-    // 仅取此一帧、后续切歌不重滚，避免打断浏览
+    // 进场动画放完挂载列表时定位当前播放曲，避免大队列每次从第 0 首翻找
     const initialScrollIndex = useMemo(() => {
         if (!entered) {
             return undefined;
         }
-        const index = player.getCurrentIndex();
-        return index >= 0 ? index : undefined;
+        const idx = player.getCurrentIndex();
+        return idx >= 0 ? idx : undefined;
     }, [entered]);
 
-    // 稳定回调：配合 QueueRow memo，避免每次渲染新建闭包令所有行失效
     const playItem = useCallback((item: MusicItem) => {
-        // 播放失败经 player.onError 统一处理，行层 fire-and-forget；不关面板让高亮随当前曲切换
         player.play(item).catch(() => {});
     }, []);
     const removeItem = useCallback((item: MusicItem) => {
@@ -187,32 +226,69 @@ function PlayQueuePanelView({ close }: OverlayProps<void, void>) {
             .removeFromQueue({ platform: item.platform, id: item.id })
             .catch(() => {});
     }, []);
-    const clear = useCallback(() => {
+
+    // 清空整个播放队列前弹出二次确认，防止误触清空精心排好的待播序列
+    const clear = useCallback(async () => {
+        const ok = await showConfirmDialog({
+            title: '清空播放队列',
+            message: `确定清空当前播放队列中的 ${queue.length} 首曲目吗？`,
+            confirmText: t('playQueuePanel.clear'),
+            danger: true,
+        });
+        if (!ok) {
+            return;
+        }
         player.clearQueue().catch(() => {});
         close();
-    }, [close]);
+    }, [close, queue.length, t]);
 
-    // 稳定 renderItem：仅当前曲身份或播放态变化时换引用，减少 FlashList 逐 cell 重算
+    const handleDragStart = useCallback(() => {
+        triggerHaptic('click');
+    }, []);
+
+    const handleReorder = useCallback(
+        ({ from, to }: { from: number; to: number }) => {
+            triggerHaptic('tick');
+            player.moveInQueue(from, to).catch(() => {});
+        },
+        [],
+    );
+
+    const rowBackgroundColor = useCallback(
+        (item: MusicItem) =>
+            current != null && isSameMediaRef(item, current)
+                ? colors.primarySoft
+                : undefined,
+        [colors.primarySoft, current],
+    );
+
     const renderItem = useCallback(
-        ({ item }: { item: MusicItem }) => {
+        ({ item, index, isDragging }: ReorderableListRenderInfo<MusicItem>) => {
             const rowCurrent = current != null && isSameMediaRef(item, current);
+            const isUpNext =
+                !rowCurrent &&
+                upNextCount > 0 &&
+                currentIndex >= 0 &&
+                index > currentIndex &&
+                index <= currentIndex + upNextCount;
             return (
                 <QueueRow
                     item={item}
                     isCurrent={rowCurrent}
                     playing={rowCurrent && isPlaying}
+                    isUpNext={isUpNext}
+                    isDragging={isDragging}
                     onPlay={playItem}
                     onRemove={removeItem}
                 />
             );
         },
-        [current, isPlaying, playItem, removeItem],
+        [current, currentIndex, isPlaying, playItem, removeItem, upNextCount],
     );
 
     return (
         <View style={landscape ? styles.rootFill : { height: portraitHeight }}>
             <View style={[styles.header, { borderBottomColor: colors.border }]}>
-                {/* 与右侧两个按钮同为居中对齐：基线对齐会让标题组的文字线与按钮文字线错开 */}
                 <Box row align="center" gap="sm" flex={1}>
                     <Text
                         size="xl"
@@ -225,6 +301,22 @@ function PlayQueuePanelView({ close }: OverlayProps<void, void>) {
                     <Text size="sm" color="textSecondary">
                         {t('media.songCount', { count: queue.length })}
                     </Text>
+                    {upNextCount > 0 ? (
+                        <View
+                            style={[
+                                styles.headerUpNextBadge,
+                                { backgroundColor: colors.primarySoft },
+                            ]}
+                        >
+                            <Text
+                                size="xs"
+                                weight="medium"
+                                color="onPrimarySoft"
+                            >
+                                优先待播 {upNextCount}
+                            </Text>
+                        </View>
+                    ) : null}
                 </Box>
                 <Button
                     variant="ghost"
@@ -243,7 +335,9 @@ function PlayQueuePanelView({ close }: OverlayProps<void, void>) {
                     icon="trash-2"
                     disabled={queue.length === 0}
                     style={styles.toolButton}
-                    onPress={clear}
+                    onPress={() => {
+                        clear().catch(() => {});
+                    }}
                 >
                     {t('playQueuePanel.clear')}
                 </Button>
@@ -256,18 +350,18 @@ function PlayQueuePanelView({ close }: OverlayProps<void, void>) {
                         description={t('playQueuePanel.empty.description')}
                     />
                 ) : !entered ? (
-                    // 进场期间只显 loading：大队列 FlashList 首帧渲染很重，压进开场会卡住滑入
                     <Loading variant="fullscreen" />
                 ) : (
-                    <FlashList
+                    <ReorderableList
                         data={queue}
-                        extraData={JSON.stringify([
-                            current ? mediaKey(current) : null,
-                            isPlaying,
-                        ])}
-                        initialScrollIndex={initialScrollIndex}
                         keyExtractor={mediaKey}
+                        itemHeight={QUEUE_ROW_HEIGHT}
+                        initialScrollIndex={initialScrollIndex}
+                        rowBackgroundColor={rowBackgroundColor}
                         renderItem={renderItem}
+                        onDragStart={handleDragStart}
+                        onReorder={handleReorder}
+                        dragEnabled={queue.length > 1}
                     />
                 )}
             </View>
@@ -275,11 +369,10 @@ function PlayQueuePanelView({ close }: OverlayProps<void, void>) {
     );
 }
 
-/** 播放队列浮层：`showPlayQueuePanel()`；从 MusicBar / musicDetail 的队列按钮拉起 */
+/** 播放队列浮层：`showPlayQueuePanel()`；从 MusicBar 与播放页队列按钮拉起 */
 export const showPlayQueuePanel = definePanel(PlayQueuePanelView);
 
 const styles = StyleSheet.create({
-    // 横屏右侧全高 sheet：整体撑满，让内容区 flex 生效
     rootFill: {
         flex: 1,
     },
@@ -288,13 +381,15 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: space.xs,
         paddingLeft: layout.screenGutter,
-        /** 右端 ghost Button 已收窄内距，补齐差额让其文字落回内容线 */
         paddingRight: space.sm,
         paddingBottom: space.md,
-        /** 固定头部与滚动列表的轻分隔 */
         borderBottomWidth: borderWidth.hairline,
     },
-    /** 标题行的密集工具位：sm 档默认的 lg 内距过肥，收到 sm 让两个按钮成组 */
+    headerUpNextBadge: {
+        paddingHorizontal: 7,
+        paddingVertical: 2,
+        borderRadius: radius.sm,
+    },
     toolButton: {
         paddingHorizontal: space.sm,
     },
@@ -302,16 +397,24 @@ const styles = StyleSheet.create({
         flex: 1,
         minHeight: 0,
     },
-    // 「正在播放」律动条：当前曲标题行的 inline 前导，左缘与其它行标题一致；右侧留极小间距
+    rowWrap: {
+        height: QUEUE_ROW_HEIGHT,
+        justifyContent: 'center',
+    },
     indicatorInline: {
         marginRight: space.xs,
     },
-    // 标题占主、可省略；歌手次要、宽度不足时先被压缩（flexShrink 更大 → 先让位）
+    upNextChip: {
+        marginRight: space.xs,
+        paddingHorizontal: 5,
+        paddingVertical: 1,
+        borderRadius: radius.sm,
+    },
     title: {
         flexShrink: 1,
     },
     artist: {
         flexShrink: 2,
-        maxWidth: '50%',
+        maxWidth: '45%',
     },
 });

@@ -54,6 +54,12 @@ interface LyricLineProps {
     onLayout: (index: number, y: number, height: number) => void;
     /** 音流式点句直达跳转 */
     onPress?: (index: number) => void;
+    /** 局部放大书页模式可定制当前行缩放比例（默认 1.05） */
+    activeScale?: number;
+    /** 局部放大与全屏模式当前行是否加粗 */
+    activeBold?: boolean;
+    /** 排版对齐方向（默认 center，CD 歌词本内页使用 left） */
+    align?: 'center' | 'left';
 }
 
 interface PlainLyricLineProps extends LyricLineProps {
@@ -147,6 +153,9 @@ const PlainLyricLine = memo(function PlainLyricLineBase({
     onLayout,
     onPress,
     fadeIn,
+    activeScale = ACTIVE_LINE_SCALE,
+    activeBold = false,
+    align = 'center',
 }: PlainLyricLineProps) {
     // 0=非激活（次文字色） 1=激活（强调色 + 轻微放大），平滑过渡
     const progress = useFocusProgress(active, fadeIn);
@@ -170,11 +179,7 @@ const PlainLyricLine = memo(function PlainLyricLineBase({
         ),
         transform: [
             {
-                scale: interpolate(
-                    progress.value,
-                    [0, 1],
-                    [1, ACTIVE_LINE_SCALE],
-                ),
+                scale: interpolate(progress.value, [0, 1], [1, activeScale]),
             },
         ],
     }));
@@ -189,6 +194,8 @@ const PlainLyricLine = memo(function PlainLyricLineBase({
             onPress={onPress ? () => onPress(index) : undefined}
             style={[
                 styles.line,
+                align === 'left' && styles.lineLeft,
+                activeBold && active && styles.lineActiveBold,
                 attached && styles.attached,
                 textSize,
                 animStyle,
@@ -219,6 +226,7 @@ const StaticLyricLine = memo(function StaticLyricLineBase({
     attached,
     onLayout,
     onPress,
+    align = 'center',
 }: LyricLineProps) {
     const handleLayout = (e: LayoutChangeEvent) => {
         const { y, height } = e.nativeEvent.layout;
@@ -231,6 +239,7 @@ const StaticLyricLine = memo(function StaticLyricLineBase({
             onPress={onPress ? () => onPress(index) : undefined}
             style={[
                 styles.line,
+                align === 'left' && styles.lineLeft,
                 attached && styles.attached,
                 textSize,
                 { color: dimColor },
@@ -316,6 +325,9 @@ const ClockedLyricLineBase = memo(function ClockedLyricLineInner({
     attached,
     onLayout,
     onPress,
+    activeScale = ACTIVE_LINE_SCALE,
+    activeBold = false,
+    align = 'center',
     clock,
     start,
     liveEnd,
@@ -372,7 +384,7 @@ const ClockedLyricLineBase = memo(function ClockedLyricLineInner({
     const animStyle = useAnimatedStyle(() => ({
         color: mixRgba(from, to, live.value),
         transform: [
-            { scale: interpolate(focus.value, [0, 1], [1, ACTIVE_LINE_SCALE]) },
+            { scale: interpolate(focus.value, [0, 1], [1, activeScale]) },
         ],
     }));
     const handleLayout = (e: LayoutChangeEvent) => {
@@ -386,6 +398,8 @@ const ClockedLyricLineBase = memo(function ClockedLyricLineInner({
             onPress={onPress ? () => onPress(index) : undefined}
             style={[
                 styles.line,
+                align === 'left' && styles.lineLeft,
+                activeBold && active && styles.lineActiveBold,
                 attached && styles.attached,
                 textSize,
                 animStyle,
@@ -446,6 +460,17 @@ const styles = StyleSheet.create({
         paddingVertical: space.md,
         paddingHorizontal: space.lg,
         includeFontPadding: false,
+    },
+    // 局部放大 CD 书页内页左对齐排版：以左中为缩放基准并预留 44dp 右侧安全余量，确保 360dp..430dp 视口 1.14x 加粗不裁切右缘
+    lineLeft: {
+        textAlign: 'left',
+        paddingHorizontal: 0,
+        paddingRight: 44,
+        paddingVertical: 9,
+        transformOrigin: 'left center',
+    },
+    lineActiveBold: {
+        fontWeight: '700',
     },
     // 背景人声贴着它伴随的主行：收掉自己的上内距，再往上一行的下内距里收一格
     attached: {

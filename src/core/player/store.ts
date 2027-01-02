@@ -28,6 +28,7 @@ export const preferredQualityAtom = atom<QualityKey>('standard');
 export const playbackStateAtom = atom<PlaybackState>(PlaybackState.Idle);
 export const progressAtom = atom<Progress>(INITIAL_PROGRESS);
 export const playbackRateAtom = atom<number>(1);
+export const upNextCountAtom = atom<number>(0);
 
 export function setCurrentMusic(item: MusicItem | null): void {
     publishToUi(currentMusicAtom, item);
@@ -63,4 +64,12 @@ export function getProgress(): Progress {
 
 export function setPlaybackRate(rate: number): void {
     publishToUi(playbackRateAtom, rate);
+}
+
+export function setUpNextCount(count: number): void {
+    publishToUi(upNextCountAtom, count);
+}
+
+export function getUpNextCount(): number {
+    return readLatest(upNextCountAtom);
 }

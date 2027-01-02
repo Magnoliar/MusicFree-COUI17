@@ -156,6 +156,84 @@ export class PlayQueue {
         this.#reindex();
     }
 
+    /**
+     * 插入到指定下标处（已入队的同身份曲目先摘出再插入，并自动修正目标下标）
+     * syncOriginalOrder 为 true 时（非随机模式）同步归一 insertionOrder，确保重启恢复后保留插队顺序
+     */
+    insertAt(
+        index: number,
+        items: MusicItem[],
+        options?: { syncOriginalOrder?: boolean },
+    ): void {
+        const batch = dedupeBatch(items);
+        if (batch.length === 0) {
+            return;
+        }
+        const batchKeys = new Set(batch.map(mediaKey));
+        let insertIndex = Number.isFinite(index)
+            ? Math.max(0, Math.min(Math.trunc(index), this.#entries.length))
+            : this.#entries.length;
+        const remaining: QueueEntry[] = [];
+        for (let i = 0; i < this.#entries.length; i++) {
+            const entry = this.#entries[i]!;
+            if (batchKeys.has(mediaKey(entry.item))) {
+                if (i < insertIndex) {
+                    insertIndex--;
+                }
+            } else {
+                remaining.push(entry);
+            }
+        }
+        this.#entries = remaining;
+        const clamped = Math.max(
+            0,
+            Math.min(insertIndex, this.#entries.length),
+        );
+        this.#entries.splice(
+            clamped,
+            0,
+            ...batch.map(item => ({
+                item,
+                insertionOrder: this.#nextInsertionOrder++,
+            })),
+        );
+        this.#capAround(clamped);
+        if (options?.syncOriginalOrder) {
+            this.#normalizeInsertionOrders();
+        }
+        this.#reindex();
+    }
+
+    /**
+     * 将队列中 fromIndex 处的曲目移动到 toIndex
+     * 越界或同位置返回 false（空操作）；成功返回 true 并重建索引表
+     * syncOriginalOrder 为 true 时（默认，非随机模式）同步归一 insertionOrder，防止重启恢复撤销用户拖拽
+     */
+    move(
+        fromIndex: number,
+        toIndex: number,
+        options?: { syncOriginalOrder?: boolean },
+    ): boolean {
+        if (
+            !this.#isValidIndex(fromIndex) ||
+            !this.#isValidIndex(toIndex) ||
+            fromIndex === toIndex
+        ) {
+            return false;
+        }
+        const syncOrder = options?.syncOriginalOrder ?? true;
+        const [moved] = this.#entries.splice(fromIndex, 1);
+        if (!moved) {
+            return false;
+        }
+        this.#entries.splice(toIndex, 0, moved);
+        if (syncOrder) {
+            this.#normalizeInsertionOrders();
+        }
+        this.#reindex();
+        return true;
+    }
+
     /** 移除；返回被移除的下标（不在返 -1） */
     remove(ref: MediaRef): number {
         const at = this.#index.get(mediaKey(ref));
@@ -254,6 +332,14 @@ export class PlayQueue {
     #reindex(): void {
         this.#index.clear();
         this.#entries.forEach((e, i) => this.#index.set(mediaKey(e.item), i));
+    }
+
+    /** 按当前顺序归一 insertionOrder，确保非随机模式下的顺序操作可跨会话保留 */
+    #normalizeInsertionOrders(): void {
+        this.#entries.forEach((entry, i) => {
+            entry.insertionOrder = i;
+        });
+        this.#nextInsertionOrder = this.#entries.length;
     }
 
     /** 超上限时按 pivot 窗口收缩：pivot 在前半保留头 MAX，否则保留以 pivot 为中心的 MAX 窗口 */

@@ -171,6 +171,12 @@ export interface ConfigSchema {
     'interface.defaultHomeTab': 'discover' | 'library' | 'me';
     /** 全局自定义强调色（#RRGGBB）；未设或为空时沿用默认 ColorOS 蓝 */
     'appearance.accentColor': string;
+    /** 今日推荐陈列样式：wave 为波浪展开，shelf 为实体书架 */
+    'appearance.discoverLayoutMode': 'wave' | 'shelf';
+    /** 我的曲库陈列样式：shelf 为实体书架，wave 为波浪展开 */
+    'appearance.libraryLayoutMode': 'shelf' | 'wave';
+    /** 播放页默认开盒视角：auto 按歌词有无智能切换，lyrics 始终歌词本，disc 始终光盘 */
+    'appearance.playerDefaultAnchor': 'auto' | 'lyrics' | 'disc';
 }
 
 export type ConfigKey = keyof ConfigSchema;
@@ -262,6 +268,9 @@ export const configDefaults: Partial<ConfigSchema> = {
     'nas.hoardOnPlay80': true,
     'nas.preferLosslessForNas': true,
     'interface.defaultHomeTab': 'discover',
+    'appearance.discoverLayoutMode': 'wave',
+    'appearance.libraryLayoutMode': 'shelf',
+    'appearance.playerDefaultAnchor': 'auto',
 };
 
 /** 0–1 比例的归一化坐标 */
@@ -367,6 +376,9 @@ export const configRules = {
     'nas.preferLosslessForNas': isBoolean,
     'interface.defaultHomeTab': oneOf('discover', 'library', 'me'),
     'appearance.accentColor': stringMatching(/^#[0-9a-f]{6}$/i),
+    'appearance.discoverLayoutMode': oneOf('wave', 'shelf'),
+    'appearance.libraryLayoutMode': oneOf('shelf', 'wave'),
+    'appearance.playerDefaultAnchor': oneOf('auto', 'lyrics', 'disc'),
 } satisfies {
     [K in ConfigKey]: (value: unknown) => value is ConfigSchema[K];
 };

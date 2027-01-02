@@ -1,21 +1,17 @@
 /**
- * 沉浸播放页主传输与极简四槽微工具（COUI 17 旗舰重构版）
- * 主控区采用大气三键排布（上一首 | 70dp 实心大播放键 | 下一首）
- * 下方收拢四槽高频微工具（歌词 / 相似电台 / 循环模式 / 播放队列），彻底消除旧版 6 键拥挤
+ * 沉浸播放页五键拇指热区主控行
+ *
+ * 严格遵循单排经典五键排布：循环模式 | 上一首 | 实心大播放暂停键 | 下一首 | 播放队列
+ * 兼顾 6.8 寸单手拇指舒适度与横屏分栏/平板横屏三档尺寸（regular / compact / dense）
  */
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { usePressAnimation } from '@/components/hooks/usePressAnimation';
-import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { Spinner } from '@/components/ui/Spinner';
-import {
-    fetchSimilarRecommendations,
-    toPlayableMusicItem,
-} from '@/core/nasRecommendClient';
 import {
     PlaybackState,
     RepeatMode,
@@ -25,6 +21,7 @@ import {
 } from '@/core/player';
 import { pressScale } from '@/design';
 import { useT } from '@/i18n';
+import { triggerHaptic } from '@/infra/haptics';
 import { showPlayQueuePanel } from '@/widgets/overlays/PlayQueuePanel';
 
 import {
@@ -50,12 +47,12 @@ const REPEAT_KEY: Record<RepeatMode, 'queue' | 'loop' | 'shuffle'> = {
 export type PlayControlsScale = 'regular' | 'compact' | 'dense';
 
 const PLAY_SIZE: Record<PlayControlsScale, number> = {
-    regular: PLAYER_PLAY_SIZE_REGULAR + 6,
+    regular: PLAYER_PLAY_SIZE_REGULAR + 4,
     compact: PLAYER_PLAY_SIZE_COMPACT,
     dense: PLAYER_PLAY_SIZE_DENSE,
 };
 const PLAY_ICON_SIZE: Record<PlayControlsScale, number> = {
-    regular: 30,
+    regular: 28,
     compact: 24,
     dense: 20,
 };
@@ -121,20 +118,18 @@ function PlayButton({
     );
 }
 
-/** 沉浸播放页三键大主控 + 纯净无文字四槽微工具 */
+/** 经典单排五键播放控制行：循环模式 | 上一首 | 播放暂停 | 下一首 | 播放队列 */
 export const PlayControls = memo(function PlayControlsBase({
     scale = 'regular',
-    lyricActive = false,
-    onToggleLyric,
 }: {
     scale?: PlayControlsScale;
+    /** 兼容既有平板/旧调用点签名（五键版不再内置歌词切换键） */
     lyricActive?: boolean;
     onToggleLyric?: () => void;
 }) {
     const t = useT();
     const state = usePlaybackState();
     const repeatMode = useRepeatMode();
-    const [loadingSimilar, setLoadingSimilar] = useState(false);
 
     const inPlayback =
         state === PlaybackState.Playing ||
@@ -143,152 +138,94 @@ export const PlayControls = memo(function PlayControlsBase({
     const busy =
         state === PlaybackState.Buffering || state === PlaybackState.Loading;
 
-    const handleSimilarRadio = useCallback(async () => {
-        const cur = player.getCurrentMusic();
-        if (!cur || loadingSimilar) {
-            return;
+    const handleRepeat = useCallback(() => {
+        triggerHaptic('click');
+        player.toggleRepeatMode().catch(() => {});
+    }, []);
+
+    const handlePrev = useCallback(() => {
+        triggerHaptic('click');
+        player.skipToPrevious().catch(() => {});
+    }, []);
+
+    const handleTogglePlay = useCallback(() => {
+        triggerHaptic('click');
+        if (inPlayback) {
+            player.pause().catch(() => {});
+        } else {
+            player.play().catch(() => {});
         }
-        setLoadingSimilar(true);
-        try {
-            const res = await fetchSimilarRecommendations({
-                title: cur.title,
-                artist: cur.artist ?? '',
-                album: cur.album ?? '',
-                limit: 20,
-            });
-            const tracks = res.tracks.map(toPlayableMusicItem);
-            if (tracks.length === 0) {
-                showToast('暂未找到匹配相似曲目', { type: 'warning' });
-                return;
-            }
-            await player.enqueueNext(tracks);
-            await player.skipToNext();
-            showToast(`已切入 ${tracks.length} 首相似电台`, {
-                type: 'success',
-            });
-        } catch (err) {
-            showToast(err instanceof Error ? err.message : '获取相似歌曲失败', {
-                type: 'error',
-            });
-        } finally {
-            setLoadingSimilar(false);
-        }
-    }, [loadingSimilar]);
+    }, [inPlayback]);
+
+    const handleNext = useCallback(() => {
+        triggerHaptic('click');
+        player.skipToNext().catch(() => {});
+    }, []);
+
+    const handleQueue = useCallback(() => {
+        triggerHaptic('click');
+        showPlayQueuePanel();
+    }, []);
+
+    const sideIconSize = scale === 'dense' ? 'md' : 'lg';
 
     return (
-        <View style={styles.wrap}>
-            <View style={styles.mainRow}>
-                <IconButton
-                    icon="skip-back"
-                    size="lg"
-                    tone="coverText"
-                    accessibilityLabel={t('musicDetail.a11y.previous')}
-                    onPress={() => player.skipToPrevious().catch(() => {})}
-                />
-                <PlayButton
-                    inPlayback={inPlayback}
-                    busy={busy}
-                    scale={scale}
-                    label={
-                        inPlayback
-                            ? t('musicDetail.a11y.pause')
-                            : t('musicDetail.a11y.play')
-                    }
-                    onPress={() => {
-                        if (inPlayback) {
-                            player.pause().catch(() => {});
-                        } else {
-                            player.play().catch(() => {});
-                        }
-                    }}
-                />
-                <IconButton
-                    icon="skip-forward"
-                    size="lg"
-                    tone="coverText"
-                    accessibilityLabel={t('musicDetail.a11y.next')}
-                    onPress={() => player.skipToNext().catch(() => {})}
-                />
-            </View>
-
-            {scale === 'dense' ? null : (
-                <View style={styles.microRow}>
-                    <Pressable
-                        onPress={onToggleLyric}
-                        style={styles.microBtn}
-                        accessibilityLabel="切换歌词视图"
-                    >
-                        <Icon
-                            name="captions"
-                            size="md"
-                            color={
-                                lyricActive
-                                    ? 'coverAccent'
-                                    : 'coverTextSecondary'
-                            }
-                        />
-                    </Pressable>
-                    <Pressable
-                        onPress={handleSimilarRadio}
-                        disabled={loadingSimilar}
-                        style={styles.microBtn}
-                        accessibilityLabel="听相似歌曲电台"
-                    >
-                        <Icon
-                            name={loadingSimilar ? 'refresh-cw' : 'audio-lines'}
-                            size="md"
-                            color={
-                                loadingSimilar
-                                    ? 'coverAccent'
-                                    : 'coverTextSecondary'
-                            }
-                        />
-                    </Pressable>
-                    <Pressable
-                        onPress={() =>
-                            player.toggleRepeatMode().catch(() => {})
-                        }
-                        style={styles.microBtn}
-                        accessibilityLabel={t(
-                            `media.repeatMode.${REPEAT_KEY[repeatMode]}`,
-                        )}
-                    >
-                        <Icon
-                            name={REPEAT_ICON[repeatMode]}
-                            size="md"
-                            color={
-                                repeatMode !== RepeatMode.Queue
-                                    ? 'coverAccent'
-                                    : 'coverTextSecondary'
-                            }
-                        />
-                    </Pressable>
-                    <Pressable
-                        onPress={() => showPlayQueuePanel()}
-                        style={styles.microBtn}
-                        accessibilityLabel={t('musicDetail.a11y.queue')}
-                    >
-                        <Icon
-                            name="list-music"
-                            size="md"
-                            color="coverTextSecondary"
-                        />
-                    </Pressable>
-                </View>
-            )}
+        <View style={styles.row}>
+            <IconButton
+                icon={REPEAT_ICON[repeatMode]}
+                size="md"
+                tone={
+                    repeatMode !== RepeatMode.Queue
+                        ? 'coverAccent'
+                        : 'coverTextSecondary'
+                }
+                accessibilityLabel={t(
+                    `media.repeatMode.${REPEAT_KEY[repeatMode]}`,
+                )}
+                onPress={handleRepeat}
+            />
+            <IconButton
+                icon="skip-back"
+                size={sideIconSize}
+                tone="coverText"
+                accessibilityLabel={t('musicDetail.a11y.previous')}
+                onPress={handlePrev}
+            />
+            <PlayButton
+                inPlayback={inPlayback}
+                busy={busy}
+                scale={scale}
+                label={
+                    inPlayback
+                        ? t('musicDetail.a11y.pause')
+                        : t('musicDetail.a11y.play')
+                }
+                onPress={handleTogglePlay}
+            />
+            <IconButton
+                icon="skip-forward"
+                size={sideIconSize}
+                tone="coverText"
+                accessibilityLabel={t('musicDetail.a11y.next')}
+                onPress={handleNext}
+            />
+            <IconButton
+                icon="list-music"
+                size="md"
+                tone="coverTextSecondary"
+                accessibilityLabel={t('musicDetail.a11y.queue')}
+                onPress={handleQueue}
+            />
         </View>
     );
 });
 
 const styles = StyleSheet.create({
-    wrap: {
-        gap: 12,
-    },
-    mainRow: {
+    row: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-evenly',
-        paddingHorizontal: 12,
+        justifyContent: 'space-between',
+        paddingHorizontal: 4,
     },
     play: {
         justifyContent: 'center',
@@ -301,17 +238,5 @@ const styles = StyleSheet.create({
     },
     playWhiteSurface: {
         backgroundColor: '#FFFFFF',
-    },
-    microRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-around',
-        paddingTop: 2,
-    },
-    microBtn: {
-        width: 48,
-        height: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
     },
 });

@@ -1,36 +1,21 @@
+import { useAtomValue } from 'jotai';
+
 import { Section } from '@/components/ui/Section';
-import { useT } from '@/i18n';
+import { localeAtom, LOCALE_NAMES, useT } from '@/i18n';
+import { showLanguagePicker } from '@/widgets/overlays/languagePicker';
 
-import { ChoiceRow, SwitchRow } from './SettingRows';
+import { ActionRow, SwitchRow } from './SettingRows';
 
-/** 界面分区：首页首屏偏好与正在播放页呈现偏好 */
+/** 界面分区：界面语言与播放页常亮偏好（外观与陈列样式统一收口于设置页顶部快捷中枢） */
 export function InterfaceSection() {
     const t = useT();
+    const locale = useAtomValue(localeAtom);
     return (
         <Section title={t('settings.interface.section')}>
-            <ChoiceRow
-                configKey="interface.defaultHomeTab"
-                label="默认启动首页"
-                description="切换每次打开应用默认落脚的主页分页"
-                options={[
-                    { value: 'discover', label: '此刻 | 每日精选' },
-                    { value: 'library', label: '曲库 | 唱片架与歌单' },
-                    { value: 'me', label: '我的 | 同步与设置' },
-                ]}
-            />
-            <ChoiceRow
-                configKey="musicDetail.defaultView"
-                label={t('settings.interface.defaultView')}
-                options={[
-                    {
-                        value: 'cover',
-                        label: t('settings.interface.defaultViewOption.cover'),
-                    },
-                    {
-                        value: 'lyric',
-                        label: t('settings.interface.defaultViewOption.lyric'),
-                    },
-                ]}
+            <ActionRow
+                label={t('home.drawer.language')}
+                value={LOCALE_NAMES[locale]}
+                onPress={() => showLanguagePicker()}
             />
             <SwitchRow
                 configKey="basic.musicDetailAwake"

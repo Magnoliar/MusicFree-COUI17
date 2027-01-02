@@ -12,6 +12,10 @@ import {
     type NativeSyntheticEvent,
     type ScrollViewInstance,
 } from 'react-native';
+import {
+    GestureDetector,
+    type NativeGesture,
+} from 'react-native-gesture-handler';
 
 import { IconButton, iconButtonEdgeInset } from '@/components/ui/IconButton';
 import { Spinner } from '@/components/ui/Spinner';
@@ -35,10 +39,19 @@ import { LyricLines } from './LyricLines';
 
 // 顶/底透明度渐隐长度（Android fadingEdgeLength；几何字面量）
 const FADE_EDGE_LENGTH = 84;
-// 拖拽停止后 scrub 指示条保留时长，随后恢复自动居中
+// 拖拽停止后 scrub 指示条保留时长，随后恢复自动居中（局部放大与全屏歌词采用 3.5s 回位）
 const SCRUB_LINGER_MS = 1800;
+const MACRO_SCRUB_LINGER_MS = 3500;
 // seek 后等待当前行追上的兑底超时（接近末尾等永追不上时解除抑制）
 const SEEK_SETTLE_MS = 1200;
+
+/** 局部放大书页默认字号：邻句 16sp 清晰锐利，当前句经 1.22x 放大至约 19.5sp 加粗 */
+const MACRO_LYRIC_SIZES = {
+    main: { fontSize: 16, lineHeight: 24 },
+    romanization: { fontSize: 13, lineHeight: 19 },
+    background: { fontSize: 14, lineHeight: 21 },
+    backgroundRomanization: { fontSize: 12, lineHeight: 17 },
+};
 
 /**
  * 背景人声（和声、叠句）比主行淡：普通色与高亮色各自的不透明度再乘这个系数
@@ -49,28 +62,81 @@ const BACKGROUND_ACTIVE_ALPHA = 0.8;
 
 export const LyricView = memo(function LyricViewBase({
     visible = true,
+    variant = 'default',
+    nativeGesture,
 }: {
     /** 歌词画布此刻是否在屏幕上；翻页版停在封面页时传 false，逐字高亮随之停止逐帧推进 */
     visible?: boolean;
+    /** 排版形态：default 沿用原横屏/平板；macro 为局部放大 CD 书页；fullscreen 为全屏纯净歌词 */
+    variant?: 'default' | 'macro' | 'fullscreen';
+    /** 可选 RNGH3 原生滚动手势，与双宽开盒横向平推协同防冲突 */
+    nativeGesture?: NativeGesture;
 }) {
     const t = useT();
     const colors = useColors();
+    const isMacro = variant === 'macro';
+    const isFullscreen = variant === 'fullscreen';
+    const usesPureFalloff = isMacro || isFullscreen;
+    const scrubLingerMs = usesPureFalloff
+        ? MACRO_SCRUB_LINGER_MS
+        : SCRUB_LINGER_MS;
+
     const fontSizeLevel = useConfig('lyric.fontSize') ?? 'standard';
-    // 字号档位对应行字号和固定行高；档位变化后由 onContentSizeChange 重新测量并居中
-    const sizes = useMemo(() => lyricTextSizes(fontSizeLevel), [fontSizeLevel]);
+    // 字号档位对应行字号和固定行高；局部放大书页采用 16sp 邻句 + 19.5sp 锐利当前句
+    const sizes = useMemo(
+        () => (isMacro ? MACRO_LYRIC_SIZES : lyricTextSizes(fontSizeLevel)),
+        [isMacro, fontSizeLevel],
+    );
     const showTranslation = useConfig('lyric.showTranslation') ?? false;
     const showRomanization = useConfig('lyric.showRomanization') ?? false;
     const { status, lines, timed } = useLyric();
     const { index: activeIndex } = useCurrentLyricLine();
+
+    // 局部放大与全屏模式采用零模糊纯透明度衰减梯度：1.0 -> 0.52 -> 0.26
+    const activeLineColor = useMemo(
+        () =>
+            usesPureFalloff
+                ? rgbaString(toRgba(colors.coverText, 1))
+                : colors.coverAccent,
+        [usesPureFalloff, colors.coverText, colors.coverAccent],
+    );
+    const nearLineColor = useMemo(
+        () =>
+            usesPureFalloff
+                ? rgbaString(toRgba(colors.coverText, 0.52))
+                : undefined,
+        [usesPureFalloff, colors.coverText],
+    );
+    const dimLineColor = useMemo(
+        () =>
+            usesPureFalloff
+                ? rgbaString(toRgba(colors.coverText, 0.26))
+                : colors.coverTextSecondary,
+        [usesPureFalloff, colors.coverText, colors.coverTextSecondary],
+    );
     // 背景人声的两个颜色：由主行的颜色调淡得到
     const backgroundDimColor = useMemo(
         () =>
-            rgbaString(toRgba(colors.coverTextSecondary, BACKGROUND_DIM_ALPHA)),
-        [colors.coverTextSecondary],
+            rgbaString(
+                toRgba(
+                    usesPureFalloff
+                        ? colors.coverText
+                        : colors.coverTextSecondary,
+                    usesPureFalloff ? 0.2 : BACKGROUND_DIM_ALPHA,
+                ),
+            ),
+        [usesPureFalloff, colors.coverText, colors.coverTextSecondary],
+    );
+    const backgroundNearDimColor = useMemo(
+        () =>
+            usesPureFalloff
+                ? rgbaString(toRgba(colors.coverText, 0.38))
+                : undefined,
+        [usesPureFalloff, colors.coverText],
     );
     const backgroundActiveColor = useMemo(
-        () => rgbaString(toRgba(colors.coverAccent, BACKGROUND_ACTIVE_ALPHA)),
-        [colors.coverAccent],
+        () => rgbaString(toRgba(activeLineColor, BACKGROUND_ACTIVE_ALPHA)),
+        [activeLineColor],
     );
     /*
      * 带结构化信息的歌词：当前行附近的几行交给歌词时钟驱动（按各行自己的起止高亮、有片段就逐字），
@@ -185,8 +251,8 @@ export const LyricView = memo(function LyricViewBase({
         dismissTimer.current = setTimeout(() => {
             userScrolling.current = false;
             setScrubIndex(null);
-        }, SCRUB_LINGER_MS);
-    }, [setScrubIndex]);
+        }, scrubLingerMs);
+    }, [scrubLingerMs, setScrubIndex]);
 
     // 拖拽开始即建立 scrub（立刻暂停自动居中，堵住 begin→首帧 onScroll 的竞态窗口）
     const onScrollBeginDrag = useCallback(
@@ -316,6 +382,45 @@ export const LyricView = memo(function LyricViewBase({
     // wrap 恒挂载测量 viewportH：viewportH 未就绪(=0)就渲歌词会以 spacer=0 顶对齐、随后闪一下才居中
     // loading/空态期间已把 viewportH 量好，切歌 remount 后歌词一出即居中
     const ready = status === 'loaded' && lines.length > 0 && viewportH > 0;
+    const scrollContent = (
+        <ScrollView
+            ref={scrollRef}
+            showsVerticalScrollIndicator={false}
+            overScrollMode="never"
+            fadingEdgeLength={isMacro ? 56 : FADE_EDGE_LENGTH}
+            scrollEventThrottle={32}
+            onScrollBeginDrag={onScrollBeginDrag}
+            onScroll={onScroll}
+            onScrollEndDrag={scheduleScrubDismiss}
+            onMomentumScrollEnd={scheduleScrubDismiss}
+            onContentSizeChange={onContentSizeChange}
+        >
+            <View style={{ height: spacer }} />
+            <LyricLines
+                lines={lines}
+                activeIndex={activeIndex}
+                clockedWindow={clockedWindow}
+                clock={clock}
+                showTranslation={showTranslation}
+                showRomanization={showRomanization}
+                dimColor={dimLineColor}
+                nearDimColor={nearLineColor}
+                activeColor={activeLineColor}
+                backgroundDimColor={backgroundDimColor}
+                backgroundNearDimColor={backgroundNearDimColor}
+                backgroundActiveColor={backgroundActiveColor}
+                sizes={sizes}
+                onLineLayout={onLineLayout}
+                onChunkLayout={onChunkLayout}
+                onPressLine={canSeek ? handleLinePress : undefined}
+                activeScale={isMacro ? 1.14 : isFullscreen ? 1.12 : undefined}
+                activeBold={usesPureFalloff}
+                align={isMacro ? 'left' : 'center'}
+            />
+            <View style={{ height: spacer }} />
+        </ScrollView>
+    );
+
     return (
         <View
             style={styles.wrap}
@@ -339,42 +444,19 @@ export const LyricView = memo(function LyricViewBase({
                 </View>
             ) : ready ? (
                 <>
-                    <ScrollView
-                        ref={scrollRef}
-                        showsVerticalScrollIndicator={false}
-                        overScrollMode="never"
-                        fadingEdgeLength={FADE_EDGE_LENGTH}
-                        scrollEventThrottle={32}
-                        onScrollBeginDrag={onScrollBeginDrag}
-                        onScroll={onScroll}
-                        onScrollEndDrag={scheduleScrubDismiss}
-                        onMomentumScrollEnd={scheduleScrubDismiss}
-                        onContentSizeChange={onContentSizeChange}
-                    >
-                        <View style={{ height: spacer }} />
-                        <LyricLines
-                            lines={lines}
-                            activeIndex={activeIndex}
-                            clockedWindow={clockedWindow}
-                            clock={clock}
-                            showTranslation={showTranslation}
-                            showRomanization={showRomanization}
-                            dimColor={colors.coverTextSecondary}
-                            activeColor={colors.coverAccent}
-                            backgroundDimColor={backgroundDimColor}
-                            backgroundActiveColor={backgroundActiveColor}
-                            sizes={sizes}
-                            onLineLayout={onLineLayout}
-                            onChunkLayout={onChunkLayout}
-                            onPressLine={canSeek ? handleLinePress : undefined}
-                        />
-                        <View style={{ height: spacer }} />
-                    </ScrollView>
+                    {nativeGesture ? (
+                        <GestureDetector gesture={nativeGesture}>
+                            {scrollContent}
+                        </GestureDetector>
+                    ) : (
+                        scrollContent
+                    )}
                     {scrubPosition != null ? (
                         <View
                             pointerEvents="box-none"
                             style={[
                                 styles.scrub,
+                                isMacro && styles.scrubMacro,
                                 { top: (viewportH - layout.hitTarget) / 2 },
                             ]}
                         >
@@ -444,6 +526,12 @@ const styles = StyleSheet.create({
         paddingLeft: layout.screenGutter,
         paddingRight: iconButtonEdgeInset(layout.screenGutter, 'sm'),
         gap: space.sm,
+    },
+    scrubMacro: {
+        left: 0,
+        right: 0,
+        paddingLeft: 0,
+        paddingRight: 0,
     },
     scrubTime: {
         fontVariant: ['tabular-nums'],

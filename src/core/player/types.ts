@@ -128,6 +128,14 @@ export interface IPlayer {
     enqueue(items: MusicItem | MusicItem[]): Promise<void>;
     /** 插到当前曲之后（空队列则自动播放） */
     enqueueNext(items: MusicItem | MusicItem[]): Promise<void>;
+    /** 插入优先待播区尾部（FIFO，紧跟 currentIndex + upNextCount，不打断当前播放） */
+    enqueueUpNext(track: MusicItem): Promise<void>;
+    /** 追加单曲到队列末尾，不改变优先待播区计数 */
+    enqueueAtEnd(track: MusicItem): Promise<void>;
+    /** 搜索点播专用：已在队列则直接跳播，否则插到当前曲后立刻播放并完整保留原队列 */
+    insertAndPlayPreserveQueue(track: MusicItem): Promise<void>;
+    /** 队列拖拽重排：将 fromIndex 移动至 toIndex 并同步刷新引擎 next 槽 */
+    moveInQueue(fromIndex: number, toIndex: number): Promise<void>;
     /** 从队列移除；若为当前曲则自动前移或停止 */
     removeFromQueue(ref: MediaRef): Promise<void>;
     /** 清空队列并停止 */
@@ -172,6 +180,8 @@ export interface IPlayer {
     getPreferredQuality(): QualityKey;
     /** 当前播放倍率 */
     getPlaybackRate(): number;
+    /** 当前优先待播区（Up Next）曲目数量 */
+    getUpNextCount(): number;
 
     // —— 通知栏自定义按钮：状态与文案由 app 层组装（文案要 i18n），图标与落位在原生 ——
     // 播放三连不在此列，它由原生按 player 声明的可用命令自动生成

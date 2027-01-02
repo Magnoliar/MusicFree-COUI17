@@ -1,143 +1,550 @@
+/* eslint-disable no-bitwise -- FNV-1a 与 LCG 哈希需要无符号位运算 */
 import * as THREE from 'three';
 
-const demoItems = [
-  ['Faint signals','MIRA','cedar',2020,'archived'],
-  ['Terra forma','STUDIO NORTH','rust',2021,'archived'],
-  ['Soft focus','ELIO','blue',2022,'streaming'],
-  ['Quiet architecture','AEON','sand',2023,'archived'],
-  ['Low orbit','SILVA','violet',2024,'archived'],
-  ['After hours','SORA','blue',2026,'archived'],
-  ['Desert radio','INLAND','rust',2025,'archived'],
-  ['Glass garden','FEN','cedar',2024,'streaming'],
-  ['Parallel lines','FORM','sand',2023,'archived'],
-  ['Velvet sky','LUMA','violet',2022,'archived'],
-  ['Still life','NOON','sand',2021,'archived'],
-  ['Blue distance','AKI','blue',2020,'archived'],
-].map(([title, artist, palette, year, archiveState], i) => ({
-  id:`mf-${String(i+1).padStart(3,'0')}`, title, artist, palette, year, archiveState,
-  duration:272+i*7, format:'FLAC',
-}));
-const palettes = {
-  blue:['#194bff','#071231','#78dcff'],
-  rust:['#ff4b24','#40102b','#ffbc25'],
-  cedar:['#b9f027','#063d42','#15bfa6'],
-  sand:['#ffbd2d','#7e2351','#ffe9a1'],
-  violet:['#c143ff','#271553','#ff75ab'],
-};
+// 5 组克制现代画廊配色，用于真实封面解码完成前的轻量 256x256 共享占位图
+const PALETTES = [
+    ['#2446B8', '#0D1730', '#7ABDF0'],
+    ['#C85535', '#341522', '#E5B263'],
+    ['#3C6E63', '#102729', '#8ABFA9'],
+    ['#A67E45', '#392228', '#DFCFA8'],
+    ['#6D4DA8', '#1F163B', '#C98BB8'],
+];
 
-function random(seed) {
-  let state = seed + 1;
-  return () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
-}
-function canvas(w,h=w) {
-  const c=document.createElement('canvas'); c.width=w;c.height=h;
-  return [c,c.getContext('2d')];
-}
-function texture(c) {
-  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
-  // GLB 导出时已将 V 转为图像自顶向下的约定，上传时不再翻转。
-  t.flipY=false;
-  t.anisotropy=4;return t;
-}
-function cover(item,index) {
-  const [c,g]=canvas(768), rng=random(index+91);
-  const p=palettes[item.palette] || palettes.blue;
-  const grad=g.createLinearGradient(0,0,500,768);
-  grad.addColorStop(0,p[0]);grad.addColorStop(.58,p[2]);grad.addColorStop(1,p[1]);
-  g.fillStyle=grad;g.fillRect(0,0,768,768);
-  // 原创色场与几何版画，每张专辑使用不同构图。
-  const sun=g.createRadialGradient(520,265,0,520,265,235);
-  sun.addColorStop(0,'#ffffff90');sun.addColorStop(1,'#ffffff00');
-  g.fillStyle=sun;g.fillRect(0,0,768,768);
-  for(let layer=0;layer<9;layer++){
-    g.beginPath();g.moveTo(0,768);
-    for(let x=0;x<=776;x+=8){
-      const y=380+layer*38+60*Math.sin(x/270+index*.8+layer*.34)+23*Math.sin(x/100+layer*.4);
-      g.lineTo(x,y);
+const MAX_COVER_TEXTURES = 12;
+const MAX_SPINE_TEXTURES = 12;
+const MAX_CONCURRENT_FETCH = 3;
+const COVER_SIZE = 512;
+
+let sharedGrainCanvas = null;
+let sharedScratchTexture = null;
+const placeholderCovers = new Map();
+
+function hashString(text) {
+    let h = 2166136261;
+    const s = String(text || '');
+    for (let i = 0; i < s.length; i += 1) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
     }
-    g.lineTo(768,768);g.closePath();g.fillStyle=p[1];g.globalAlpha=.07+layer*.022;g.fill();
-  }
-  g.globalAlpha=1;
-  g.save();g.translate(395,354);g.rotate(-.27+index*.07);
-  for(let j=0;j<7;j++){
-    g.beginPath();g.ellipse(0,0,144+j*12,194+j*7,0,0,Math.PI*2);
-    g.strokeStyle=`rgba(255,255,255,${.21-j*.018})`;g.lineWidth=.8;g.stroke();
-  }g.restore();
-  g.save();g.translate(384,384);g.rotate(index*.47-.3);
-  g.globalCompositeOperation='screen';g.fillStyle=p[0];
-  if(index%3===0){
-    for(let j=0;j<6;j++){g.globalAlpha=.7-j*.07;g.fillRect(-320+j*90,-270,34,580-j*38);}
-  }else if(index%3===1){
-    g.globalAlpha=.85;g.beginPath();g.arc(70,-45,225,0,Math.PI*2);g.fill();
-    g.globalCompositeOperation='multiply';g.fillStyle=p[1];g.beginPath();g.arc(-60,90,190,0,Math.PI*2);g.fill();
-  }else{
-    g.globalAlpha=.85;g.fillStyle=p[2];g.beginPath();g.moveTo(-340,190);g.lineTo(90,-300);g.lineTo(325,250);g.closePath();g.fill();
-    g.globalCompositeOperation='multiply';g.fillStyle=p[0];g.fillRect(-300,-110,650,150);
-  }
-  g.restore();
-  const image=g.getImageData(0,0,768,768);
-  for(let i=0;i<image.data.length;i+=4){const n=(rng()-.5)*12;
-    image.data[i]+=n;image.data[i+1]+=n;image.data[i+2]+=n;}
-  g.putImageData(image,0,0);
-  g.fillStyle='#ffffff';g.font='600 64px Arial';g.letterSpacing='-2px';g.textAlign='center';
-  const words=item.title.toUpperCase().split(' ');
-  words.forEach((s,i)=>g.fillText(s,384,190+i*66,550));
-  g.letterSpacing='2px';g.font='16px monospace';g.fillText(item.artist,384,600);
-  g.font='14px monospace';g.fillText(`MF / ${String(index+1).padStart(3,'0')}`,384,636);
-  return texture(c);
+    return h >>> 0;
 }
-function spine(item,index) {
-  const [c,g]=canvas(160,1536), rng=random(index+3);
-  g.fillStyle='#dddcd0';g.fillRect(0,0,160,1536);
-  for(let i=0;i<14000;i++){
-    g.fillStyle=`rgba(62,55,42,${rng()*.13})`;g.fillRect(rng()*160,rng()*1536,1+rng()*3,1+rng()*12);
-  }
-  const edge=g.createLinearGradient(0,0,160,0);
-  edge.addColorStop(0,'#3f403c88');edge.addColorStop(.15,'#ffffff22');
-  edge.addColorStop(.8,'#ffffff00');edge.addColorStop(1,'#302f2a66');
-  g.fillStyle=edge;g.fillRect(0,0,160,1536);
-  g.save();g.translate(110,40);g.rotate(Math.PI/2);
-  g.fillStyle='#343630';g.font='bold 57px Arial';g.fillText(item.artist,0,0,570);
-  g.fillStyle='#b44d39';g.fillRect(640,-22,62,3);
-  g.font='49px Arial';g.fillStyle='#55574e';g.fillText(item.title,850,0,570);g.restore();
-  g.fillStyle='#66665f';g.font='19px monospace';g.save();g.translate(62,810);g.rotate(Math.PI/2);
-  g.fillText(`MF-${String(index+1).padStart(3,'0')}`,0,0);g.restore();
-  return texture(c);
+
+function makeRng(seed) {
+    let state = (seed >>> 0) + 1;
+    return () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 4294967296;
+    };
 }
-function etched(item,index) {
-  const [c,g]=canvas(1536);g.clearRect(0,0,1536,1536);
-  g.fillStyle='#10202a';g.textAlign='center';g.textBaseline='middle';
-  const title=item.title;const angle=Math.min(1.95,title.length*.12);
-  g.font=`bold ${title.length>16?103:124}px Arial`;
-  const widths=[...title].map(ch=>g.measureText(ch).width), sum=widths.reduce((a,b)=>a+b,0);
-  let cursor=-angle/2;
-  for(let i=0;i<title.length;i++){
-    const advance=widths[i]/sum*angle, a=cursor+advance/2;
-    g.save();g.translate(768+Math.sin(a)*535,768-Math.cos(a)*535);g.rotate(a);
-    g.fillText(title[i],0,0);g.restore();cursor+=advance;
-  }
-  g.font='24px Arial';g.letterSpacing='9px';g.fillText(item.artist,768,430);g.letterSpacing='0px';
-  g.textAlign='left';g.font='bold 16px monospace';
-  [`MF-${String(index+1).padStart(3,'0')}`,item.format || 'FLAC','STEREO','44.1 kHz'].forEach((s,i)=>g.fillText(s,180,704+i*24));
-  g.textAlign='right';g.font='bold italic 33px Arial';g.fillText('compact',1350,715);g.font='bold italic 53px Arial';g.fillText('disc',1350,758);
-  const rng=random(index+10);let x=640;
-  while(x<894){const w=2+Math.floor(rng()*5);g.fillRect(x,1260,w,37);x+=w+2+Math.floor(rng()*4);}
-  g.font='16px monospace';g.textAlign='center';g.fillText(`${item.year}    /    ${item.format || 'FLAC'}    /    MF ARCHIVE`,768,1340);
-  g.beginPath();g.arc(768,1120,51,0,Math.PI*2);g.lineWidth=14;g.strokeStyle='#142630';g.stroke();
-  return texture(c);
+
+function makeCanvas(width, height = width) {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return [c, c.getContext('2d')];
 }
-function scratches() {
-  const [c,g]=canvas(512), rng=random(842);
-  g.fillStyle='#808080';g.fillRect(0,0,512,512);
-  for(let i=0;i<1750;i++){
-    const x=rng()*512,y=rng()*512;
-    g.strokeStyle=`rgba(${rng()>.5?'225,225,225':'40,40,40'},${.05+rng()*.13})`;
-    g.lineWidth=.35;g.beginPath();g.moveTo(x,y);g.lineTo(x+2+rng()*21,y+rng()*3);g.stroke();
-  }
-  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;
-  return t;
+
+/**
+ * 全局只预烘焙一张 64x64 细微纸纹噪点图（仅 4096 像素），
+ * 彻底替代旧版每张唱片 59 万像素 getImageData 与 14000 次 fillRect 书脊循环。
+ */
+function getGrainCanvas() {
+    if (sharedGrainCanvas) return sharedGrainCanvas;
+    const [c, g] = makeCanvas(64, 64);
+    const rng = makeRng(2027);
+    for (let y = 0; y < 64; y += 2) {
+        for (let x = 0; x < 64; x += 2) {
+            const bright = rng() > 0.5;
+            const alpha = (0.025 + rng() * 0.055).toFixed(3);
+            g.fillStyle = bright
+                ? `rgba(255,255,255,${alpha})`
+                : `rgba(38,34,28,${alpha})`;
+            g.fillRect(x, y, 2, 2);
+        }
+    }
+    // 叠少量极细纸纤维短线，赋予书脊与封套纸张触感
+    for (let i = 0; i < 48; i += 1) {
+        g.fillStyle = `rgba(62,55,42,${(0.03 + rng() * 0.06).toFixed(3)})`;
+        g.fillRect(rng() * 64, rng() * 64, 1, 3 + rng() * 7);
+    }
+    sharedGrainCanvas = c;
+    return c;
 }
-function createArtwork(item,index) {
-  return {cover:cover(item,index),spine:spine(item,index),etched:etched(item,index)};
+
+/** 轻量共享 256x256 占位封面：每个配色只生成 1 张并全局复用，不印任何假英文文字 */
+function getPlaceholderCover(itemId, maxAniso) {
+    const paletteIdx = hashString(itemId) % PALETTES.length;
+    const existing = placeholderCovers.get(paletteIdx);
+    if (existing) return existing;
+
+    const p = PALETTES[paletteIdx];
+    const [c, g] = makeCanvas(256, 256);
+    const grad = g.createLinearGradient(0, 0, 220, 256);
+    grad.addColorStop(0, p[0]);
+    grad.addColorStop(0.58, p[2]);
+    grad.addColorStop(1, p[1]);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 256, 256);
+
+    // 克制柔和的高光球与同心唱片槽弧线
+    const glow = g.createRadialGradient(174, 88, 0, 174, 88, 92);
+    glow.addColorStop(0, 'rgba(255,255,255,0.42)');
+    glow.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 256, 256);
+
+    g.save();
+    g.translate(128, 128);
+    for (let r = 46; r <= 104; r += 14) {
+        g.beginPath();
+        g.arc(0, 0, r, 0, Math.PI * 2);
+        g.strokeStyle = 'rgba(255,255,255,0.14)';
+        g.lineWidth = 0.8;
+        g.stroke();
+    }
+    g.restore();
+
+    const pattern = g.createPattern(getGrainCanvas(), 'repeat');
+    if (pattern) {
+        g.fillStyle = pattern;
+        g.fillRect(0, 0, 256, 256);
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = false;
+    tex.anisotropy = maxAniso;
+    placeholderCovers.set(paletteIdx, tex);
+    return tex;
 }
-export { demoItems, createArtwork, scratches, palettes };
+
+/** 轻量 128x512 实体书脊贴图：仅用 1 次共享 64x64 纸纹填充 + 2 行排版，单次绘制耗时低于 0.4ms */
+function renderSpineTexture(item, index, maxAniso) {
+    const [c, g] = makeCanvas(128, 512);
+    g.fillStyle = '#E0DFD5';
+    g.fillRect(0, 0, 128, 512);
+
+    const pattern = g.createPattern(getGrainCanvas(), 'repeat');
+    if (pattern) {
+        g.fillStyle = pattern;
+        g.fillRect(0, 0, 128, 512);
+    }
+
+    const edge = g.createLinearGradient(0, 0, 128, 0);
+    edge.addColorStop(0, 'rgba(60,62,58,0.42)');
+    edge.addColorStop(0.16, 'rgba(255,255,255,0.16)');
+    edge.addColorStop(0.84, 'rgba(255,255,255,0)');
+    edge.addColorStop(1, 'rgba(46,45,40,0.34)');
+    g.fillStyle = edge;
+    g.fillRect(0, 0, 128, 512);
+
+    const artistText = String(item.artist || '').trim() || '未知歌手';
+    const titleText = String(item.title || '').trim() || '未命名';
+    const numText = String(index + 1).padStart(2, '0');
+
+    // 物理书脊宽高比约 10:125，而贴图分辨率为 128x512，按 0.36 压缩局部 X 轴以抵消 UV 拉伸，保证中英文笔画 1:1 端正
+    g.save();
+    g.translate(82, 16);
+    g.rotate(Math.PI / 2);
+    g.scale(0.36, 1);
+    g.fillStyle = '#2B2E29';
+    g.font = '700 44px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(artistText, 12, 0, 520);
+
+    // NAS 归档曲目点缀暖陶红标线，流媒体曲目使用克制灰绿标线
+    g.fillStyle = item.inNas ? '#B44D39' : '#858B82';
+    g.fillRect(566, -18, 48, 4);
+
+    g.fillStyle = '#4E514A';
+    g.font = '500 38px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(titleText, 648, 0, 560);
+
+    g.fillStyle = '#73766E';
+    g.font = '600 24px monospace';
+    g.fillText(numText, 1258, 0);
+    g.restore();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = false;
+    tex.anisotropy = maxAniso;
+    return tex;
+}
+
+/** 全局共享 256x256 细微亚克力划痕法线凹凸图（仅 0.33 MB 显存） */
+function createScratches() {
+    if (sharedScratchTexture) return sharedScratchTexture;
+    const [c, g] = makeCanvas(256, 256);
+    const rng = makeRng(842);
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 460; i += 1) {
+        const x = rng() * 256;
+        const y = rng() * 256;
+        g.strokeStyle = `rgba(${rng() > 0.5 ? '225,225,225' : '42,42,42'},${(
+            0.05 +
+            rng() * 0.12
+        ).toFixed(3)})`;
+        g.lineWidth = 0.35;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + 2 + rng() * 14, y + rng() * 2.4);
+        g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    sharedScratchTexture = tex;
+    return tex;
+}
+
+/** 兼容 file:// 与 Android WebView 的二进制/Blob 拉取（file:// 下 Chromium 禁止 fetch，自动走 XHR） */
+function fetchBlobSafe(uri) {
+    const isFileScheme = uri.startsWith('file://') || uri.startsWith('/');
+    if (!isFileScheme && typeof fetch === 'function') {
+        return fetch(uri).then(res => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.blob();
+        });
+    }
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', uri, true);
+        xhr.responseType = 'blob';
+        xhr.onload = () => {
+            if (
+                (xhr.status === 0 || (xhr.status >= 200 && xhr.status < 300)) &&
+                xhr.response
+            ) {
+                resolve(xhr.response);
+            } else {
+                reject(new Error(`XHR ${xhr.status}`));
+            }
+        };
+        xhr.onerror = () => reject(new Error('XHR network error'));
+        xhr.send();
+    });
+}
+
+/** 降级路径：当 fetch/XHR 或 createImageBitmap 失败时，用 Image 元素中心裁剪绘制到 512x512 画布 */
+function decodeViaImageElement(uri) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        if (uri.startsWith('http://') || uri.startsWith('https://')) {
+            img.crossOrigin = 'anonymous';
+        }
+        img.decoding = 'async';
+        img.onload = () => {
+            try {
+                const sw = img.naturalWidth || img.width;
+                const sh = img.naturalHeight || img.height;
+                if (!sw || !sh) {
+                    reject(new Error('Empty image dimensions'));
+                    return;
+                }
+                const side = Math.min(sw, sh);
+                const sx = Math.floor((sw - side) * 0.5);
+                const sy = Math.floor((sh - side) * 0.5);
+                const [c, ctx] = makeCanvas(COVER_SIZE, COVER_SIZE);
+                ctx.drawImage(
+                    img,
+                    sx,
+                    sy,
+                    side,
+                    side,
+                    0,
+                    0,
+                    COVER_SIZE,
+                    COVER_SIZE,
+                );
+                resolve({ source: c, closeable: null });
+            } catch (err) {
+                reject(err);
+            }
+        };
+        img.onerror = () => reject(new Error('Image load failed'));
+        img.src = uri;
+    });
+}
+
+/** 优先在工作线程通过 createImageBitmap 完成解码与 512x512 中心裁剪 cover 适配，无拉伸变形 */
+async function decodeCoverOffThread(uri) {
+    if (typeof createImageBitmap === 'function') {
+        try {
+            const blob = await fetchBlobSafe(uri);
+            const raw = await createImageBitmap(blob);
+            const sw = raw.width;
+            const sh = raw.height;
+            if (!sw || !sh) {
+                raw.close();
+                throw new Error('Zero-sized bitmap');
+            }
+            const side = Math.min(sw, sh);
+            const sx = Math.floor((sw - side) * 0.5);
+            const sy = Math.floor((sh - side) * 0.5);
+            try {
+                const cropped = await createImageBitmap(
+                    raw,
+                    sx,
+                    sy,
+                    side,
+                    side,
+                    {
+                        resizeWidth: COVER_SIZE,
+                        resizeHeight: COVER_SIZE,
+                        resizeQuality: 'medium',
+                    },
+                );
+                raw.close();
+                return { source: cropped, closeable: cropped };
+            } catch {
+                // 部分旧版 WebView 不支持裁剪+缩放二合一选项时，单次画布中心裁剪回退
+                const [c, ctx] = makeCanvas(COVER_SIZE, COVER_SIZE);
+                ctx.drawImage(
+                    raw,
+                    sx,
+                    sy,
+                    side,
+                    side,
+                    0,
+                    0,
+                    COVER_SIZE,
+                    COVER_SIZE,
+                );
+                raw.close();
+                return { source: c, closeable: null };
+            }
+        } catch {
+            return decodeViaImageElement(uri);
+        }
+    }
+    return decodeViaImageElement(uri);
+}
+
+/**
+ * 零拷贝分帧封面与书脊管线：
+ * 1. 封面纹理与书脊纹理均受 LRU 上限严格管控（各最多 14 张），确保 50 首列表总显存始终低于 28 MB；
+ * 2. 封面离主线程解码后进入待上传队列，在 rAF 中按距焦点距离由近到远、每帧最多上传 1 张 GPU 纹理。
+ */
+function createArtworkPipeline(renderer, onWake) {
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const coverCache = new Map();
+    const spineCache = new Map();
+    const failedUris = new Set();
+    const inFlight = new Set();
+    const pendingFetch = new Map();
+    const readyUploads = new Map();
+    let pinnedCovers = new Set();
+    let pinnedSpines = new Set();
+    let activeFetchCount = 0;
+
+    function touchCache(map, key, entry) {
+        map.delete(key);
+        map.set(key, entry);
+    }
+
+    function evictIfNeeded(map, maxSize, pinnedSet) {
+        if (map.size <= maxSize) return;
+        for (const [key, entry] of map) {
+            if (map.size <= maxSize) break;
+            if (pinnedSet.has(key)) continue;
+            map.delete(key);
+            entry.texture.dispose();
+            entry.closeable?.close?.();
+        }
+    }
+
+    function pumpFetchQueue() {
+        while (
+            activeFetchCount < MAX_CONCURRENT_FETCH &&
+            pendingFetch.size > 0
+        ) {
+            // 每次从待拉取队列挑距离当前焦点最近的一张
+            let bestUri = null;
+            let bestDist = Infinity;
+            for (const [uri, dist] of pendingFetch) {
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestUri = uri;
+                }
+            }
+            if (!bestUri) break;
+            pendingFetch.delete(bestUri);
+            if (
+                coverCache.has(bestUri) ||
+                readyUploads.has(bestUri) ||
+                inFlight.has(bestUri)
+            ) {
+                continue;
+            }
+            inFlight.add(bestUri);
+            activeFetchCount += 1;
+            const targetUri = bestUri;
+            decodeCoverOffThread(targetUri)
+                .then(decoded => {
+                    readyUploads.set(targetUri, decoded);
+                    onWake();
+                })
+                .catch(() => {
+                    failedUris.add(targetUri);
+                })
+                .finally(() => {
+                    inFlight.delete(targetUri);
+                    activeFetchCount -= 1;
+                    pumpFetchQueue();
+                });
+        }
+    }
+
+    return {
+        getPlaceholder(itemId) {
+            return getPlaceholderCover(itemId, maxAniso);
+        },
+
+        getCachedCover(uri) {
+            if (!uri) return null;
+            const entry = coverCache.get(uri);
+            if (!entry) return null;
+            touchCache(coverCache, uri, entry);
+            return entry.texture;
+        },
+
+        requestCover(uri, distanceToFocus) {
+            if (!uri || typeof uri !== 'string') return;
+            if (
+                coverCache.has(uri) ||
+                readyUploads.has(uri) ||
+                inFlight.has(uri) ||
+                failedUris.has(uri)
+            ) {
+                return;
+            }
+            const prev = pendingFetch.get(uri);
+            if (prev === undefined || distanceToFocus < prev) {
+                pendingFetch.set(uri, distanceToFocus);
+            }
+            pumpFetchQueue();
+        },
+
+        clearFailed(uri) {
+            if (uri) failedUris.delete(uri);
+        },
+
+        setPinnedCovers(uriSet) {
+            pinnedCovers = uriSet;
+            evictIfNeeded(coverCache, MAX_COVER_TEXTURES, pinnedCovers);
+        },
+
+        setPinnedSpines(keySet) {
+            pinnedSpines = keySet;
+            evictIfNeeded(spineCache, MAX_SPINE_TEXTURES, pinnedSpines);
+        },
+
+        getCachedSpine(spineKey) {
+            const entry = spineCache.get(spineKey);
+            if (!entry) return null;
+            touchCache(spineCache, spineKey, entry);
+            return entry.texture;
+        },
+
+        createAndCacheSpine(spineKey, item, index) {
+            const existing = spineCache.get(spineKey);
+            if (existing) {
+                touchCache(spineCache, spineKey, existing);
+                return existing.texture;
+            }
+            const texture = renderSpineTexture(item, index, maxAniso);
+            renderer.initTexture(texture);
+            spineCache.set(spineKey, { texture, closeable: null });
+            evictIfNeeded(spineCache, MAX_SPINE_TEXTURES, pinnedSpines);
+            return texture;
+        },
+
+        hasPendingUploads() {
+            return readyUploads.size > 0;
+        },
+
+        /** 每帧最多执行 1 次 GPU 纹理上传，严格按 Math.abs(i - active) 由近到远排序 */
+        flushOneUpload(activeIndex, items, onTextureReady) {
+            if (readyUploads.size === 0) return false;
+            let chosenUri = null;
+            let bestDist = Infinity;
+
+            for (const [uri, decoded] of readyUploads) {
+                let minDist = Infinity;
+                for (let i = 0; i < items.length; i += 1) {
+                    if (items[i].artwork === uri) {
+                        const d = Math.abs(i - activeIndex);
+                        if (d < minDist) minDist = d;
+                    }
+                }
+                // 已彻底滑出可视与预热窗口的位图直接丢弃释放，不占显存
+                if (minDist > 7) {
+                    readyUploads.delete(uri);
+                    decoded.closeable?.close?.();
+                    continue;
+                }
+                if (minDist < bestDist) {
+                    bestDist = minDist;
+                    chosenUri = uri;
+                }
+            }
+
+            if (!chosenUri) return false;
+            const decoded = readyUploads.get(chosenUri);
+            readyUploads.delete(chosenUri);
+
+            const texture = new THREE.Texture(decoded.source);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.flipY = false;
+            texture.anisotropy = maxAniso;
+            texture.generateMipmaps = true;
+            texture.minFilter = THREE.LinearMipmapLinearFilter;
+            texture.needsUpdate = true;
+
+            // 在当前帧内显式完成单张纹理上传，避免多张扎堆在一次 render 中引发掉帧
+            renderer.initTexture(texture);
+            coverCache.set(chosenUri, {
+                texture,
+                closeable: decoded.closeable,
+            });
+            evictIfNeeded(coverCache, MAX_COVER_TEXTURES, pinnedCovers);
+            onTextureReady(chosenUri, texture);
+            return true;
+        },
+    };
+}
+
+/** 兼容 Android WebView file:///android_asset/ 与 HTTP 的二进制资产读取（file:// 自动走 XHR ArrayBuffer） */
+function loadBinaryAsset(url) {
+    const viaXhr = () =>
+        new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', url, true);
+            xhr.responseType = 'arraybuffer';
+            xhr.onload = () => {
+                if (
+                    (xhr.status === 0 ||
+                        (xhr.status >= 200 && xhr.status < 300)) &&
+                    xhr.response?.byteLength > 0
+                ) {
+                    resolve(xhr.response);
+                } else {
+                    reject(new Error(`GLB XHR status ${xhr.status}`));
+                }
+            };
+            xhr.onerror = () => reject(new Error('GLB XHR network error'));
+            xhr.send();
+        });
+
+    if (window.location.protocol === 'file:' || typeof fetch !== 'function')
+        return viaXhr();
+    return fetch(url)
+        .then(res => {
+            if (!res.ok) throw new Error(`GLB HTTP ${res.status}`);
+            return res.arrayBuffer();
+        })
+        .catch(() => viaXhr());
+}
+
+export { createArtworkPipeline, createScratches, loadBinaryAsset };

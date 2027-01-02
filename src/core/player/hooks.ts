@@ -13,6 +13,7 @@ import {
     progressAtom,
     queueAtom,
     repeatModeAtom,
+    upNextCountAtom,
 } from './store';
 
 import type { RepeatMode } from './types';
@@ -84,6 +85,11 @@ function useDuration(): number {
 
 export function usePlaybackRate(): number {
     return useAtomValue(playbackRateAtom);
+}
+
+/** 当前优先待播区（Up Next）曲目数 */
+export function useUpNextCount(): number {
+    return useAtomValue(upNextCountAtom);
 }
 
 export {

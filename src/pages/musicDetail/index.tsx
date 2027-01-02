@@ -1,263 +1,562 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import PagerView, {
-    type PagerViewOnPageScrollEvent,
-    type PagerViewOnPageSelectedEvent,
-} from 'react-native-pager-view';
-import { useSharedValue } from 'react-native-reanimated';
+/**
+ * 全站唯一统一播放页（局部放大实体开盒版）
+ *
+ * 6.8 寸大屏单手拇指热区布局：
+ * 1. 极简顶栏（顶部 18% 下拉合盖退回安全区）：左收起 | 中来源胶囊 | 右全屏歌词切换
+ * 2. 屏中约 48% 局部放大双宽开盒舞台（MacroJewelCaseStage）或纯净全屏歌词（FullLyricPanel）
+ * 3. 下半屏三排拇指操控区：标题与双钮（喜欢/更多） / 48dp 点阵进度条与居中音质微标 / 五键主控行
+ */
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+    BackHandler,
+    Pressable,
+    StyleSheet,
+    useWindowDimensions,
+    View,
+} from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+    Easing,
+    Extrapolation,
+    interpolate,
+    useAnimatedStyle,
+    useSharedValue,
+    withSpring,
+    withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { Screen } from '@/components/layout/Screen';
-import { config } from '@/core/config';
-import { useCurrentMusic } from '@/core/player';
-import { layout, space } from '@/design';
+import { showToast } from '@/components/overlay';
+import { Icon } from '@/components/ui/Icon';
+import { IconButton, iconButtonEdgeInset } from '@/components/ui/IconButton';
+import { Text } from '@/components/ui/Text';
+import { useConfig } from '@/core/config';
+import { useLyric } from '@/core/lyric';
+import { useTrackNasStatus } from '@/core/nasHoarder';
+import {
+    setPlaybackPriorityStrategy,
+    usePlaybackPriorityStrategy,
+    usePlaybackRouteInfo,
+    type PlaybackPriorityStrategy,
+} from '@/core/playbackRouter';
+import {
+    PlaybackState,
+    player,
+    useCurrentMusic,
+    useDuration,
+    usePlaybackState,
+} from '@/core/player';
+import { layout, radius, space } from '@/design';
 import { useLayoutClass } from '@/hooks/useLayoutClass';
 import { useT } from '@/i18n';
+import { triggerHaptic } from '@/infra/haptics';
 import { mediaKey } from '@/utils/media';
 import { firstNonBlank } from '@/utils/text';
+import { showPlayQueuePanel } from '@/widgets/overlays/PlayQueuePanel';
 
 import { Backdrop } from './components/Backdrop';
-import { CoverStage } from './components/CoverStage';
+import { FullLyricPanel } from './components/FullLyricPanel';
 import { KeepScreenAwake } from './components/KeepScreenAwake';
-import { LyricToggles } from './components/LyricToggles';
-import { LyricTools } from './components/LyricTools';
-import { LyricView } from './components/LyricView';
-import { NowPlayingNav } from './components/NowPlayingNav';
-import { NowPlayingPanes } from './components/NowPlayingPanes';
-import { NOW_PLAYING_TOOLS_MENU } from './components/NowPlayingToolsMenu';
-import { NowPlayingWide } from './components/NowPlayingWide';
-import { PlayControls } from './components/PlayControls';
-import { Progress } from './components/Progress';
 import {
-    PLAYER_COMPACT_BOTTOM,
-    playerColumnFor,
-    playerCompactNavLeadingFor,
-    playerContentInsetFor,
-    playerFormFor,
-    playerPortraitNavRowFor,
-} from './lib/layout';
-import { type NowPlayingMode } from './lib/mode';
+    HEADER_DISMISS_ZONE_RATIO,
+    resolveBackAction,
+    resolveDefaultAnchor,
+    shouldDismissFromHeaderPull,
+    type MacroAnchor,
+    type MacroPlayerViewState,
+} from './components/macroDisc/macroGestureMath';
+import { MacroJewelCaseStage } from './components/macroDisc/MacroJewelCaseStage';
+import { MacroThumbDeck } from './components/MacroThumbDeck';
+import { NowPlayingPanes } from './components/NowPlayingPanes';
+import { NowPlayingWide } from './components/NowPlayingWide';
+import { RouteQualitySheet } from './components/RouteQualitySheet';
+import {
+    QUALITY_TEXT,
+    useMacroPlayerActions,
+} from './hooks/useMacroPlayerActions';
+import { playerContentInsetFor, playerFormFor } from './lib/layout';
 
-const modeToIndex = (m: NowPlayingMode) => (m === 'cover' ? 0 : 1);
+import type { QualityKey } from '@/types';
 
-/**
- * 与顶栏尾部两键配对的首部占位：左端只有一个返回键，右端是两键，
- * 不补上这段差额，中间的「封面 / 歌词」分段与跟手下划线会整体左偏。
- * 宽度由 playerCompactNavLeadingFor 定（窄窗口补不起时返回 0，见那里的说明）
- */
-const NAV_LEADING_SPACERS = new Map<number, ReactElement>();
-function navLeadingSpacer(width: number) {
-    if (width <= 0) {
-        return undefined;
-    }
-    // 缓存元素：顶栏是 memo 的，每次渲染造新 element 会让它恒失效
-    let spacer = NAV_LEADING_SPACERS.get(width);
-    if (!spacer) {
-        spacer = <View style={{ width }} />;
-        NAV_LEADING_SPACERS.set(width, spacer);
-    }
-    return spacer;
-}
+const OPEN_SPRING = {
+    damping: 20,
+    stiffness: 215,
+    mass: 0.85,
+};
 
-/**
- * 正在播放页：沉浸式当前曲
- *
- * - 手机竖屏 / 平板竖屏：封面 / 歌词双模式（左右滑或顶栏切换）
- * - 手机横屏 / 矮到翻页版塞不下的窗口：封面独占左栏 + 右栏一列到底（NowPlayingPanes）
- * - 手机分屏等矮而不宽的窗口：仍翻页，但换上短窗口 chrome
- * - 平板横屏：封面与歌词并排（NowPlayingWide）
- */
+/** 本次应用会话内记住用户手动滑动偏好的锚点（lyrics 或 disc） */
+let sessionPreferredAnchor: 'lyrics' | 'disc' | null = null;
+
+/** 全站唯一统一播放页入口 */
 export default function MusicDetailScreen() {
     const layoutClass = useLayoutClass();
-    // 每次进入按配置定初值（是「默认显示」不是「记住上次」）
-    // 取快照而非订阅：设置页改动不该把正开着的页面顶回默认屏
-    // 状态放在常驻的外层：横竖屏往返会重挂翻页版，用户临时切到的页不该被顶回默认
-    const [mode, setMode] = useState<NowPlayingMode>(
-        () => config.get('musicDetail.defaultView') ?? 'cover',
-    );
+    const { width, height } = useWindowDimensions();
+    const insets = useSafeAreaInsets();
+
     if (layoutClass === 'tabletLandscape') {
         return <NowPlayingWide />;
     }
     if (layoutClass === 'tabletPortrait') {
-        return <NowPlayingPortraitTablet mode={mode} onModeChange={setMode} />;
+        const contentInset = playerContentInsetFor(
+            width - insets.left - insets.right,
+        );
+        return <MacroNowPlayingScreen contentInset={contentInset} />;
     }
-    return <NowPlayingPhone mode={mode} onModeChange={setMode} />;
-}
-
-/**
- * 手机：按窗口尺寸再分三形态（判据见 lib/layout 的 playerFormFor）
- *
- * 竖屏（tall）的**渲染**与改造前完全一致——不传任何新 prop，静态样式原样。
- * 但这一层确实多了一个连续尺寸订阅：`useWindowDimensions` 挂在所有手机形态上（含 tall），
- * 故窗口尺寸每变一次（旋转、分屏拖分隔条）这一页都会重渲一次。这是形态判据的必要代价——
- * `useLayoutClass` 那种「只在类别变化时重渲」在这里不够用，因为判据吃的是连续 dp。
- * 两个 hook 都读同一个 `Dimensions.get('window')`，故不会拼出「旧尺寸 + 新类别」的中间帧
- */
-function NowPlayingPhone(props: {
-    mode: NowPlayingMode;
-    onModeChange: (mode: NowPlayingMode) => void;
-}) {
-    const { width, height } = useWindowDimensions();
-    const insets = useSafeAreaInsets();
     const form = playerFormFor(width, height);
     if (form === 'panes') {
         return <NowPlayingPanes />;
     }
-    // 竖屏不传（保持静态样式原样）；短窗口按可用宽决定顶栏首部占位
-    const navLeading =
-        form === 'compact'
-            ? playerCompactNavLeadingFor(width - insets.left - insets.right)
-            : 0;
-    return (
-        <NowPlayingPager
-            {...props}
-            compact={form === 'compact'}
-            navLeading={navLeading}
-        />
-    );
+    return <MacroNowPlayingScreen compact={form === 'compact'} />;
 }
 
-/**
- * 平板竖屏：翻页版 + 把 560 内容列居中的对称内距
- */
-function NowPlayingPortraitTablet(props: {
-    mode: NowPlayingMode;
-    onModeChange: (mode: NowPlayingMode) => void;
-}) {
-    const insets = useSafeAreaInsets();
-    const { width } = useWindowDimensions();
-    // 可用宽扣掉左右安全区（Screen 已恒缩）
-    const contentInset = playerContentInsetFor(
-        width - insets.left - insets.right,
-    );
-    return <NowPlayingPager {...props} contentInset={contentInset} />;
-}
-
-/** 翻页版（手机竖屏原样；平板竖屏由外层传入居中内距；矮窗口传 compact 收紧 chrome） */
-function NowPlayingPager({
-    mode,
-    onModeChange: setMode,
-    contentInset,
+/** 局部放大开盒统一播放页（手机竖屏与竖屏平板主实现） */
+function MacroNowPlayingScreen({
+    contentInset = 0,
     compact = false,
-    navLeading = 0,
 }: {
-    mode: NowPlayingMode;
-    onModeChange: (mode: NowPlayingMode) => void;
-    /** 平板竖屏：页面与底部控件的左右内距（手机不传，静态样式原样） */
     contentInset?: number;
-    /**
-     * 矮窗口（手机分屏 / 窄横窗口）：顶栏收到 44、两条工具行让位给溢出菜单、
-     * 播放键收到 56、页面底距收到 12——每一页因此各多出 104dp 给封面与歌词
-     * （顶栏 8 + 页面组间距 12 + 工具行 60 + 底部组间距 4 + 播放键 8 + 底距 12；
-     * 两条工具行分别在两页上，同一时刻只占一条的 60）
-     */
     compact?: boolean;
-    /** 短窗口：顶栏首部占位宽（dp），0 = 不放；竖屏不传 */
-    navLeading?: number;
 }) {
+    const navigation = useNavigation();
+    const isFocused = useIsFocused();
     const insets = useSafeAreaInsets();
+    const { width, height } = useWindowDimensions();
     const t = useT();
+
     const current = useCurrentMusic();
+    const playbackState = usePlaybackState();
+    const durationSec = useDuration();
+    const routeInfo = usePlaybackRouteInfo();
+    const strategy = usePlaybackPriorityStrategy();
+    const defaultAnchorPref =
+        useConfig('appearance.playerDefaultAnchor') ?? 'auto';
+    const preferredQuality =
+        useConfig('basic.defaultPlayQuality') ?? 'standard';
+    const {
+        status: lyricStatus,
+        timed: lyricTimed,
+        lines: lyricLines,
+    } = useLyric();
 
-    const pagerRef = useRef<PagerView>(null);
-    // 分页滚动位置 0..1，驱动顶栏下划线跟手
-    const pagerPosition = useSharedValue(modeToIndex(mode));
-    // 原生当前页索引：仅当目标页与之不同才命令切页，免滑动落定后回补一次多余 setPage
-    const settledIndex = useRef(modeToIndex(mode));
+    const nasStatus = useTrackNasStatus(current);
+    const isNavidromeTrack = Boolean(
+        current?.platform.toLowerCase().includes('navidrome'),
+    );
+    const inNas =
+        isNavidromeTrack ||
+        nasStatus === 'in_nas' ||
+        Boolean(routeInfo?.inNasLibrary);
 
-    // 顶栏点选 → mode 变 → 同步切页（滑动落定走 onPageSelected、不会二次 setPage）
+    const trackKey = current ? mediaKey(current) : 'none';
+    const isPlaying = playbackState === PlaybackState.Playing;
+    const hasTimedLyrics = lyricTimed && lyricLines.length > 0;
+
+    const [routeSheetVisible, setRouteSheetVisible] = useState(false);
+    const [fullscreenLyrics, setFullscreenLyrics] = useState(false);
+    const [favoritePulseSeq, setFavoritePulseSeq] = useState(0);
+
+    const activeQualityKey: QualityKey = routeInfo?.quality ?? preferredQuality;
+    const pureQualityText =
+        QUALITY_TEXT[activeQualityKey] ?? activeQualityKey.toUpperCase();
+
+    const {
+        isFavorited,
+        rawToggleFavorite,
+        quality,
+        isLocal,
+        keepAwakeEnabled,
+        floatingLyricEnabled,
+        toggleFloatingLyric,
+        handleJumpArtist,
+        handleJumpAlbum,
+        openSearchLyric,
+        openEditLyric,
+        openMoreMenu,
+    } = useMacroPlayerActions({
+        current,
+        inNas,
+        isNavidromeTrack,
+        nasStatus,
+        pureQualityText,
+    });
+
+    const qualityRouteBadge = isLocal
+        ? '本地无损'
+        : inNas
+        ? `${pureQualityText} | NAS`
+        : pureQualityText;
+
+    // 锚点状态：进入时按外观偏好与会话记忆定初值；auto 且尚未手动滑动时等首曲歌词判定后校准一次
+    const [anchor, setAnchor] = useState<MacroAnchor>(() =>
+        resolveDefaultAnchor(
+            defaultAnchorPref,
+            hasTimedLyrics,
+            sessionPreferredAnchor,
+        ),
+    );
+    const userManualAnchoredRef = useRef<boolean>(
+        sessionPreferredAnchor !== null,
+    );
+    const autoAlignedTrackRef = useRef<string | null>(null);
+
     useEffect(() => {
-        const target = modeToIndex(mode);
-        if (target !== settledIndex.current) {
-            pagerRef.current?.setPage(target);
+        if (
+            userManualAnchoredRef.current ||
+            defaultAnchorPref !== 'auto' ||
+            anchor === 'metallic'
+        ) {
+            return;
         }
-    }, [mode]);
+        if (lyricStatus !== 'loaded' && lyricStatus !== 'unavailable') {
+            return;
+        }
+        if (autoAlignedTrackRef.current === trackKey) {
+            return;
+        }
+        autoAlignedTrackRef.current = trackKey;
+        setAnchor(hasTimedLyrics ? 'lyrics' : 'disc');
+    }, [defaultAnchorPref, lyricStatus, hasTimedLyrics, trackKey, anchor]);
 
-    const artwork = current?.artwork;
+    // 260ms 开盒入场与退场合盖弹簧进度 + 顶栏下拉橡皮筋位移
+    const openProgress = useSharedValue(0);
+    const pullDownY = useSharedValue(0);
+    const dismissingShared = useSharedValue(false);
+    const dismissingRef = useRef(false);
+    const mountedRef = useRef(true);
+
+    useEffect(() => {
+        mountedRef.current = true;
+        openProgress.value = withSpring(1, OPEN_SPRING);
+        return () => {
+            mountedRef.current = false;
+        };
+    }, [openProgress]);
+
+    const goBackOnJS = useCallback(() => {
+        if (!mountedRef.current) {
+            return;
+        }
+        if (navigation.canGoBack()) {
+            navigation.goBack();
+        } else {
+            dismissingRef.current = false;
+            dismissingShared.value = false;
+        }
+    }, [navigation, dismissingShared]);
+
+    const dismissPlayer = useCallback(() => {
+        if (dismissingRef.current) {
+            return;
+        }
+        dismissingRef.current = true;
+        dismissingShared.value = true;
+        triggerHaptic('tick');
+        openProgress.value = withTiming(
+            0,
+            { duration: 190, easing: Easing.in(Easing.cubic) },
+            finished => {
+                'worklet';
+                if (finished) {
+                    scheduleOnRN(goBackOnJS);
+                }
+            },
+        );
+    }, [dismissingShared, goBackOnJS, openProgress]);
+
+    const handleAnchorChange = useCallback(
+        (next: MacroAnchor, manual: boolean) => {
+            setAnchor(next);
+            if (manual && (next === 'lyrics' || next === 'disc')) {
+                userManualAnchoredRef.current = true;
+                sessionPreferredAnchor = next;
+            }
+        },
+        [],
+    );
+
+    // Android 物理返回键：FullLyric -> Anchor M 翻回托盘 -> 合盖退回浏览页
+    useEffect(() => {
+        if (!isFocused) {
+            return;
+        }
+        const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            const viewState: MacroPlayerViewState = fullscreenLyrics
+                ? 'fullscreen_lyrics'
+                : anchor === 'metallic'
+                ? 'metallic'
+                : 'macro_case';
+            const action = resolveBackAction(viewState);
+            if (action === 'exit_fullscreen_lyrics') {
+                setFullscreenLyrics(false);
+                return true;
+            }
+            if (action === 'exit_metallic') {
+                setAnchor('disc');
+                return true;
+            }
+            dismissPlayer();
+            return true;
+        });
+        return () => sub.remove();
+    }, [isFocused, fullscreenLyrics, anchor, dismissPlayer]);
+
+    // 顶部 18% 安全区下拉弹性合盖退回手势
+    const viewportHShared = useSharedValue(height);
+    const pullStartY = useSharedValue(0);
+    const pullAllowed = useSharedValue(false);
+
+    useEffect(() => {
+        viewportHShared.value = height;
+    }, [height, viewportHShared]);
+
+    const headerPullGesture = usePanGesture({
+        activeOffsetY: 12,
+        failOffsetX: [-16, 16],
+        onBegin: e => {
+            'worklet';
+            pullStartY.value = e.absoluteY;
+            pullAllowed.value =
+                e.absoluteY <=
+                viewportHShared.value * HEADER_DISMISS_ZONE_RATIO;
+        },
+        onUpdate: e => {
+            'worklet';
+            if (!pullAllowed.value || e.translationY < 0) {
+                return;
+            }
+            pullDownY.value = Math.min(180, e.translationY * 0.72);
+        },
+        onDeactivate: e => {
+            'worklet';
+            if (!pullAllowed.value) {
+                pullDownY.value = withSpring(0, OPEN_SPRING);
+                return;
+            }
+            const shouldClose = shouldDismissFromHeaderPull(
+                pullStartY.value,
+                viewportHShared.value,
+                e.translationY,
+                e.velocityY,
+            );
+            if (shouldClose) {
+                dismissingShared.value = true;
+                scheduleOnRN(dismissPlayer);
+            } else {
+                pullDownY.value = withSpring(0, OPEN_SPRING);
+            }
+        },
+        onFinalize: () => {
+            'worklet';
+            if (!dismissingShared.value && pullDownY.value > 0) {
+                pullDownY.value = withSpring(0, OPEN_SPRING);
+            }
+        },
+    });
+
+    const sheetPullStyle = useAnimatedStyle(() => {
+        const dy = pullDownY.value;
+        return {
+            transform: [
+                { translateY: dy },
+                {
+                    scale: interpolate(
+                        dy,
+                        [0, 180],
+                        [1, 0.965],
+                        Extrapolation.CLAMP,
+                    ),
+                },
+            ],
+        };
+    });
+
     const title = firstNonBlank(current?.title) ?? t('media.unknownTitle');
-    // 平板竖屏：翻页页面与底部控件用对称内距把 560 内容列居中（手机 undefined，静态样式原样）
-    const column =
-        contentInset === undefined ? undefined : playerColumnFor(contentInset);
-    const pageStyle = column ? [styles.page, column] : styles.page;
-    // 手机竖屏（无 column、非 compact）恒走最后一支，拿到注册过的那个 style 对象本身
-    const bottomStyle = compact
-        ? [styles.bottom, styles.bottomCompact]
-        : column
-        ? [styles.bottom, column]
-        : styles.bottom;
+    const artist = firstNonBlank(current?.artist);
+    const album = firstNonBlank(current?.album);
+    const sourcePillLabel =
+        album ??
+        routeInfo?.sourcePlatform ??
+        firstNonBlank(current?.platform) ??
+        '正在播放';
 
-    const onPageScroll = (e: PagerViewOnPageScrollEvent) => {
-        pagerPosition.value = e.nativeEvent.position + e.nativeEvent.offset;
-    };
-    const onPageSelected = (e: PagerViewOnPageSelectedEvent) => {
-        settledIndex.current = e.nativeEvent.position;
-        setMode(e.nativeEvent.position === 0 ? 'cover' : 'lyric');
-    };
+    const handleFavoritePress = useCallback(() => {
+        if (!current) {
+            return;
+        }
+        triggerHaptic('click');
+        setFavoritePulseSeq(n => n + 1);
+        rawToggleFavorite();
+    }, [current, rawToggleFavorite]);
+
+    const handleStrategyChange = useCallback(
+        (next: PlaybackPriorityStrategy) => {
+            setPlaybackPriorityStrategy(next);
+            showToast('下次切歌生效', { type: 'info' });
+        },
+        [],
+    );
+
+    const handleQualitySelect = useCallback((next: QualityKey) => {
+        player.setPreferredQuality(next).catch(() => {});
+        showToast(`已切换偏好音质：${QUALITY_TEXT[next]}`, { type: 'info' });
+    }, []);
+
+    const stageViewportWidth = Math.max(
+        320,
+        width - insets.left - insets.right - contentInset * 2,
+    );
+    const horizontalInsetStyle = useMemo(
+        () =>
+            contentInset > 0 ? { paddingHorizontal: contentInset } : undefined,
+        [contentInset],
+    );
 
     return (
         <Screen background="coverVeil" edges={[]}>
             <KeepScreenAwake />
-            <Backdrop artwork={artwork} />
-            <View
+            <Backdrop artwork={current?.artwork} />
+
+            <Animated.View
                 style={[
                     styles.content,
                     { paddingTop: insets.top, paddingBottom: insets.bottom },
+                    horizontalInsetStyle,
+                    sheetPullStyle,
                 ]}
             >
-                <NowPlayingNav
-                    position={pagerPosition}
-                    mode={mode}
-                    onModeChange={setMode}
-                    compact={compact}
-                    trailing={compact ? NOW_PLAYING_TOOLS_MENU : undefined}
-                    leading={navLeadingSpacer(navLeading)}
-                    rowStyle={
-                        contentInset === undefined
-                            ? undefined
-                            : playerPortraitNavRowFor(contentInset)
-                    }
-                />
-                <PagerView
-                    ref={pagerRef}
-                    style={styles.pager}
-                    initialPage={modeToIndex(mode)}
-                    overScrollMode="never"
-                    onPageScroll={onPageScroll}
-                    onPageSelected={onPageSelected}
-                >
-                    <View key="cover" style={pageStyle}>
-                        <CoverStage
-                            artwork={artwork}
-                            title={title}
-                            artist={firstNonBlank(current?.artist)}
-                            platform={current?.platform}
-                            onCoverPress={() => setMode('lyric')}
+                <GestureDetector gesture={headerPullGesture}>
+                    <View style={styles.headerZone}>
+                        <IconButton
+                            icon="chevron-down"
+                            tone="coverText"
+                            accessibilityLabel="收起播放页"
+                            onPress={dismissPlayer}
+                        />
+                        <Pressable
+                            onPress={() => {
+                                handleJumpAlbum().catch(() => {});
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`播放来源 ${sourcePillLabel}`}
+                            style={styles.sourcePill}
+                        >
+                            <Icon
+                                name={inNas ? 'database' : 'disc-3'}
+                                size={13}
+                                color={inNas ? 'success' : 'coverTextSecondary'}
+                            />
+                            <Text
+                                size="xs"
+                                weight="medium"
+                                color="coverText"
+                                numberOfLines={1}
+                                style={styles.sourcePillText}
+                            >
+                                {sourcePillLabel}
+                            </Text>
+                        </Pressable>
+                        <IconButton
+                            icon={fullscreenLyrics ? 'disc-3' : 'captions'}
+                            tone={
+                                fullscreenLyrics ? 'coverAccent' : 'coverText'
+                            }
+                            checked={fullscreenLyrics}
+                            accessibilityLabel={
+                                fullscreenLyrics
+                                    ? '返回局部放大光盘视图'
+                                    : '切换全屏歌词'
+                            }
+                            onPress={() => {
+                                triggerHaptic('click');
+                                setFullscreenLyrics(v => !v);
+                            }}
                         />
                     </View>
-                    <View key="lyric" style={pageStyle}>
-                        {/* 与歌词画布等大的一层：只为给右下角的翻译 / 音译开关一个定位基准 */}
-                        <View style={styles.lyricCanvas}>
-                            <LyricView
-                                key={current ? mediaKey(current) : 'none'}
-                                visible={mode === 'lyric'}
-                            />
-                            {/* 矮窗口：这两个开关与工具行一样让位，入口在顶栏的溢出菜单里 */}
-                            {compact ? null : <LyricToggles />}
-                        </View>
-                        {compact ? null : <LyricTools />}
-                    </View>
-                </PagerView>
-                <View style={bottomStyle}>
-                    <Progress key={current ? mediaKey(current) : 'none'} />
-                    <PlayControls
-                        scale={compact ? 'compact' : 'regular'}
-                        lyricActive={mode === 'lyric'}
-                        onToggleLyric={() =>
-                            setMode(mode === 'cover' ? 'lyric' : 'cover')
-                        }
+                </GestureDetector>
+
+                {fullscreenLyrics ? (
+                    <FullLyricPanel
+                        trackKey={trackKey}
+                        visible={isFocused && fullscreenLyrics}
+                        lyricTimed={lyricTimed}
+                        floatingLyricEnabled={floatingLyricEnabled}
+                        keepAwakeEnabled={keepAwakeEnabled}
+                        onSearchLyric={openSearchLyric}
+                        onEditLyric={openEditLyric}
+                        onToggleFloatingLyric={toggleFloatingLyric}
                     />
-                </View>
-            </View>
+                ) : (
+                    <View style={styles.stageCenter}>
+                        <MacroJewelCaseStage
+                            viewportWidth={stageViewportWidth}
+                            viewportHeight={height}
+                            track={current}
+                            trackKey={trackKey}
+                            isPlaying={isPlaying}
+                            isFocused={isFocused && !fullscreenLyrics}
+                            routeInfo={routeInfo}
+                            inNas={inNas}
+                            nasStatus={nasStatus}
+                            qualityLabel={pureQualityText}
+                            durationSec={durationSec}
+                            anchor={anchor}
+                            onAnchorChange={handleAnchorChange}
+                            openProgress={openProgress}
+                            favoritePulseSeq={favoritePulseSeq}
+                            onExpandFullLyrics={() => {
+                                triggerHaptic('click');
+                                setFullscreenLyrics(true);
+                            }}
+                            onPressArtist={() => {
+                                handleJumpArtist().catch(() => {});
+                            }}
+                            onPressAlbum={() => {
+                                handleJumpAlbum().catch(() => {});
+                            }}
+                            onSearchLyric={openSearchLyric}
+                            onOpenQueue={() => showPlayQueuePanel()}
+                        />
+                    </View>
+                )}
+
+                <MacroThumbDeck
+                    trackKey={trackKey}
+                    hasTrack={Boolean(current)}
+                    title={title}
+                    artist={artist}
+                    album={album}
+                    isFavorited={isFavorited}
+                    qualityRouteBadge={qualityRouteBadge}
+                    compact={compact}
+                    onPressArtist={() => {
+                        handleJumpArtist().catch(() => {});
+                    }}
+                    onPressAlbum={() => {
+                        handleJumpAlbum().catch(() => {});
+                    }}
+                    onPressFavorite={handleFavoritePress}
+                    onPressMore={openMoreMenu}
+                    onPressQualityBadge={() => setRouteSheetVisible(true)}
+                />
+            </Animated.View>
+
+            <RouteQualitySheet
+                visible={routeSheetVisible}
+                subtitle={
+                    routeInfo
+                        ? `${routeInfo.sourcePlatform} | ${qualityRouteBadge}`
+                        : current?.platform ?? '默认音源'
+                }
+                isLocal={isLocal}
+                quality={quality}
+                strategy={strategy}
+                onSelectQuality={handleQualitySelect}
+                onSelectStrategy={handleStrategyChange}
+                onClose={() => setRouteSheetVisible(false)}
+            />
         </Screen>
     );
 }
@@ -266,24 +565,31 @@ const styles = StyleSheet.create({
     content: {
         flex: 1,
     },
-    pager: {
+    headerZone: {
+        height: 52,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: iconButtonEdgeInset(layout.screenGutter),
+        gap: space.sm,
+    },
+    sourcePill: {
+        flexShrink: 1,
+        maxWidth: '64%',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: radius.full,
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    },
+    sourcePillText: {
+        flexShrink: 1,
+    },
+    stageCenter: {
         flex: 1,
-    },
-    page: {
-        flex: 1,
-        paddingHorizontal: layout.screenGutter,
-        gap: space.md,
-    },
-    lyricCanvas: {
-        flex: 1,
-    },
-    bottom: {
-        paddingHorizontal: layout.screenGutter,
-        paddingBottom: space.xl,
-        gap: space.lg,
-    },
-    bottomCompact: {
-        paddingBottom: PLAYER_COMPACT_BOTTOM,
-        gap: space.md,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
 });

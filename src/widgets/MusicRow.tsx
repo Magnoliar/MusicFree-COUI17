@@ -10,7 +10,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { ListItem } from '@/components/ui/ListItem';
 import { Text } from '@/components/ui/Text';
 import { useHasLocalFile } from '@/core/mediaMeta';
-import { useTrackNasStatus } from '@/core/nasHoarder';
+import { useTrackNasStatus } from '@/core/nasHoarderStore';
 import { player, useIsCurrentMusic } from '@/core/player';
 import { space, useColors } from '@/design';
 import { useT } from '@/i18n';
@@ -35,10 +35,7 @@ export function MusicRow({ item, position, onPress, onMore }: MusicRowProps) {
         platform: item.platform,
         id: item.id,
     });
-    const nasStatus = useTrackNasStatus({
-        platform: item.platform,
-        id: item.id,
-    });
+    const nasStatus = useTrackNasStatus(item);
 
     const isNavidrome = item.platform.toLowerCase().includes('navidrome');
     const isLocal = isLocalPlatform(item.platform);

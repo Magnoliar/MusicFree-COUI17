@@ -90,6 +90,10 @@ export interface ReorderableListProps<T> {
     onDragEnd?: () => void;
     /** 关闭拖拽（不渲染把手、退化为普通列表） */
     dragEnabled?: boolean;
+    /** 首次挂载时自动定位到指定行下标（供播放队列打开即落位当前播放曲目） */
+    initialScrollIndex?: number;
+    /** 为整行（含右侧拖拽把手）提供统一底色，例如高亮当前播放行 */
+    rowBackgroundColor?: (item: T, index: number) => string | undefined;
     ListEmptyComponent?: ReactElement | null;
     style?: StyleProp<ViewStyle>;
 }
@@ -102,6 +106,7 @@ function RowInner<T>({
     itemHeight,
     renderContent,
     showHandle,
+    backgroundColor,
 }: {
     item: T;
     index: number;
@@ -109,9 +114,16 @@ function RowInner<T>({
     itemHeight: number;
     renderContent: (info: ReorderableListRenderInfo<T>) => ReactElement | null;
     showHandle: boolean;
+    backgroundColor?: string;
 }) {
     return (
-        <View style={[styles.rowInner, { height: itemHeight }]}>
+        <View
+            style={[
+                styles.rowInner,
+                { height: itemHeight },
+                backgroundColor ? { backgroundColor } : null,
+            ]}
+        >
             <View style={styles.rowContent}>
                 {renderContent({ item, index, isDragging })}
             </View>
@@ -135,6 +147,7 @@ function ReorderableRow<T>({
     itemHeight,
     renderContent,
     showHandle,
+    backgroundColor,
 }: {
     item: T;
     index: number;
@@ -142,6 +155,7 @@ function ReorderableRow<T>({
     itemHeight: number;
     renderContent: (info: ReorderableListRenderInfo<T>) => ReactElement | null;
     showHandle: boolean;
+    backgroundColor?: string;
 }) {
     return (
         <View style={isHidden ? styles.hiddenRow : undefined}>
@@ -152,6 +166,7 @@ function ReorderableRow<T>({
                 itemHeight={itemHeight}
                 renderContent={renderContent}
                 showHandle={showHandle}
+                backgroundColor={backgroundColor}
             />
         </View>
     );
@@ -166,6 +181,8 @@ export function ReorderableList<T>({
     onDragStart,
     onDragEnd,
     dragEnabled = true,
+    initialScrollIndex,
+    rowBackgroundColor,
     ListEmptyComponent,
     style,
 }: ReorderableListProps<T>) {
@@ -215,6 +232,29 @@ export function ReorderableList<T>({
     const holdMsRef = useRef(0);
     const lastFrameRef = useRef(0);
 
+    // 首次挂载时同步定位到目标下标（用于队列面板打开即定位当前播放曲）
+    const didInitialScrollRef = useRef(false);
+    const safeInitialScrollIndex =
+        initialScrollIndex !== undefined &&
+        initialScrollIndex >= 0 &&
+        initialScrollIndex < data.length
+            ? initialScrollIndex
+            : undefined;
+    useEffect(() => {
+        if (
+            didInitialScrollRef.current ||
+            safeInitialScrollIndex === undefined
+        ) {
+            return;
+        }
+        didInitialScrollRef.current = true;
+        const offset = safeInitialScrollIndex * itemHeight;
+        commandedOffsetRef.current = offset;
+        const raf = requestAnimationFrame(() => {
+            listRef.current?.scrollToOffset({ offset, animated: false });
+        });
+        return () => cancelAnimationFrame(raf);
+    }, [itemHeight, safeInitialScrollIndex]);
     useEffect(() => {
         itemCount.value = data.length;
     }, [data.length, itemCount]);
@@ -449,10 +489,18 @@ export function ReorderableList<T>({
                     itemHeight={itemHeight}
                     renderContent={renderItem}
                     showHandle={dragEnabled}
+                    backgroundColor={rowBackgroundColor?.(item, index)}
                 />
             );
         },
-        [active, keyExtractor, itemHeight, renderItem, dragEnabled],
+        [
+            active,
+            keyExtractor,
+            itemHeight,
+            renderItem,
+            dragEnabled,
+            rowBackgroundColor,
+        ],
     );
 
     const floatingStyle = useAnimatedStyle(() => ({
@@ -471,6 +519,7 @@ export function ReorderableList<T>({
                     ref={listRef}
                     data={data}
                     extraData={active}
+                    initialScrollIndex={safeInitialScrollIndex}
                     renderItem={renderRow}
                     keyExtractor={keyExtractor}
                     onScroll={onScroll}

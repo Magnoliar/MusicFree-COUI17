@@ -1,117 +1,180 @@
 import * as THREE from 'three';
 
-function studio(renderer) {
-  const scene=new THREE.Scene();scene.background=new THREE.Color('#07090c');
-  // 三盏真实有面积的条形灯进入 PMREM，生成折射与镜面高光。
-  [[-3,3,4,1.3,7,18],[4,1,2,.65,6,12],[0,-4,3,6,.45,9]].forEach(([x,y,z,w,h,p],i)=>{
-    const lamp=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({
-      color:new THREE.Color(i===1?'#e1eaff':'#ffffff').multiplyScalar(p),side:THREE.DoubleSide,
-    }));lamp.position.set(x,y,z);lamp.lookAt(0,0,0);scene.add(lamp);
-  });
-  const pmrem=new THREE.PMREMGenerator(renderer);
-  const target=pmrem.fromScene(scene,.035,.1,30);
-  scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});pmrem.dispose();
-  return target;
-}
-const vertex=`
-varying vec2 vUv;varying vec3 vPosition;varying vec3 vNormal;varying vec3 vRadial;
-void main(){vUv=uv;vec4 world=modelMatrix*vec4(position,1.0);vPosition=world.xyz;
-vNormal=normalize(mat3(modelMatrix)*normal);
-vRadial=normalize(mat3(modelMatrix)*vec3(uv-.5,0.0));
-gl_Position=projectionMatrix*viewMatrix*world;}`;
-const fragment=`
-precision highp float;
-uniform sampler2D uArt;uniform sampler2D uEtched;
-uniform vec3 uBase;uniform float uMetal;uniform float uLight;
-varying vec2 vUv;varying vec3 vPosition;varying vec3 vNormal;varying vec3 vRadial;
-vec3 spectrum(float wavelength){
-  vec3 c=vec3(exp(-pow((wavelength-615.0)/49.0,2.0)),
-    exp(-pow((wavelength-540.0)/39.0,2.0)),exp(-pow((wavelength-451.0)/32.0,2.0)));
-  return c;
-}
-void main(){
-  vec2 p=vUv-.5;float r=length(p);
-  vec3 N=normalize(vNormal);if(!gl_FrontFacing)N=-N;
-  vec3 V=normalize(cameraPosition-vPosition), radial=normalize(vRadial);
-  vec3 rain=vec3(0.0);float silver=0.0;
-  for(int i=0;i<3;i++){
-    vec3 lamp=i==0?vec3(-4.0,5.0,7.0):(i==1?vec3(5.0,2.0,6.0):vec3(-2.0,-5.0,4.0));
-    vec3 L=normalize(lamp-vPosition);
-    // CD groove pitch 1600 nm. First, second and third diffraction orders.
-    vec3 directions=L+V;
-    float pathDifferenceNm=1600.0*abs(dot(directions,radial));
-    for(int order=1;order<=3;order++){
-      float wavelength=pathDifferenceNm/float(order);
-      rain+=spectrum(wavelength)*(.62/float(order));
+/**
+ * 构建当前主题专属的轻量化 PMREM 棚拍环境贴图。
+ * 深色模式保留冷黑高反差柔光条；浅色模式切换暖瓷白柔光棚，彻底消除透明亚克力盒发灰发脏的问题。
+ */
+function studio(renderer, isLight = false) {
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(isLight ? '#ECEAE3' : '#080A0E');
+
+    const lamps = isLight
+        ? [
+              [-3.2, 3.4, 4.2, 2.2, 7.5, 4.2, '#FFFFFF'],
+              [4.2, 1.4, 2.5, 1.4, 6.2, 3.2, '#F4F7FF'],
+              [0, -4.0, 3.2, 6.5, 0.9, 2.6, '#FAF9F4'],
+          ]
+        : [
+              [-3.0, 3.0, 4.0, 1.3, 7.0, 16.0, '#FFFFFF'],
+              [4.0, 1.0, 2.0, 0.65, 6.0, 11.0, '#E1EAFF'],
+              [0.0, -4.0, 3.0, 6.0, 0.45, 8.5, '#FFFFFF'],
+          ];
+
+    for (let i = 0; i < lamps.length; i += 1) {
+        const [x, y, z, w, h, intensity, hex] = lamps[i];
+        const lamp = new THREE.Mesh(
+            new THREE.PlaneGeometry(w, h),
+            new THREE.MeshBasicMaterial({
+                color: new THREE.Color(hex).multiplyScalar(intensity),
+                side: THREE.DoubleSide,
+            }),
+        );
+        lamp.position.set(x, y, z);
+        lamp.lookAt(0, 0, 0);
+        envScene.add(lamp);
     }
-    vec3 H=normalize(L+V);float strip=pow(max(0.0,dot(N,H)),38.0);
-    silver+=strip*.30;
-  }
-  float grooves=.5+.5*sin(r*15500.0);
-  float brushed=.5+.5*sin(atan(p.y,p.x)*2.0+1.0);
-  vec3 metal=uBase*(.79+.15*brushed)+silver;
-  metal+=rain*.40;
-  metal+=grooves*.013;
-  vec4 art=texture2D(uArt,vUv);
-  vec3 printed=art.rgb*(.96+silver*.18)+rain*.22;
-  vec3 color=mix(printed,metal,uMetal);
-  vec4 label=texture2D(uEtched,vUv);
-  color=mix(color,label.rgb*.35,label.a*uMetal*.96);
-  float edge=smoothstep(.494,.498,r);
-  color=mix(color,vec3(.69,.75,.79)+rain*.15,edge*.9);
-  gl_FragColor=vec4(color,1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
-function discMaterial(art,index) {
-  const colors=['#a2baca','#ccc2a1','#b6c1ca','#b6a8c1'];
-  return new THREE.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,
-    uniforms:{uArt:{value:art.cover},uEtched:{value:art.etched},
-      uBase:{value:new THREE.Color(colors[index%4])},uMetal:{value:0},uLight:{value:0}},
-    side:THREE.DoubleSide,
-  });
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const target = pmrem.fromScene(envScene, 0.035, 0.1, 30);
+    envScene.traverse(obj => {
+        obj.geometry?.dispose();
+        obj.material?.dispose();
+    });
+    pmrem.dispose();
+    return target;
 }
 
-function depthOfField(renderer,scene,camera) {
-  const target=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:true});
-  target.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
-  const uniforms={tColor:{value:target.texture},tDepth:{value:target.depthTexture},
-    resolution:{value:new THREE.Vector2()},focus:{value:11},near:{value:.1},far:{value:70},
-    strength:{value:1},background:{value:new THREE.Color()},};
-  const material=new THREE.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
-    vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
-    fragmentShader:`
-      varying vec2 vUv;uniform sampler2D tColor,tDepth;
-      uniform vec2 resolution;uniform float focus,near,far,strength;uniform vec3 background;
-      float viewDepth(float z){return near*far/(far-z*(far-near));}
-      void main(){
-        float z=viewDepth(texture2D(tDepth,vUv).x);
-        float radius=min(5.5,max(0.,abs(z-focus)-1.0)*1.15)*strength;
-        if(z>far*.98)radius=0.;
-        vec3 col=texture2D(tColor,vUv).rgb;float total=1.;
-        for(int i=0;i<16;i++){
-          float a=float(i)*2.39996323;
-          vec2 offset=vec2(cos(a),sin(a))*sqrt((float(i)+.5)/16.)*radius/resolution;
-          float d=viewDepth(texture2D(tDepth,vUv+offset).x);
-          float weight=exp(-abs(d-z)*.6);
-          col+=texture2D(tColor,vUv+offset).rgb*weight;total+=weight;
-        }
-        col/=total;
-        float edge=smoothstep(.30,.52,abs(vUv.x-.5))*.24;
-        col=mix(col,background,edge);
-        gl_FragColor=vec4(col,1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const postScene=new THREE.Scene(),postCamera=new THREE.Camera();
-  postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),material));
-  return {
-    resize(w,h){target.setSize(w,h);uniforms.resolution.value.set(w,h);},
-    render(focus,bg,strength=1){
-      uniforms.focus.value=focus;uniforms.background.value.copy(bg);uniforms.strength.value=strength;
-      renderer.setRenderTarget(target);renderer.render(scene,camera);
-      renderer.setRenderTarget(null);renderer.render(postScene,postCamera);
-    },
-  };
+const vertex = `
+varying vec2 vUv;
+varying vec3 vPosition;
+varying vec3 vNormal;
+varying vec3 vRadial;
+void main() {
+  vUv = uv;
+  vec4 world = modelMatrix * vec4(position, 1.0);
+  vPosition = world.xyz;
+  vNormal = normalize(mat3(modelMatrix) * normal);
+  vec2 uvOff = uv - 0.5;
+  vec2 safeUvOff = length(uvOff) < 1e-5 ? vec2(1.0, 0.0) : uvOff;
+  vRadial = normalize(mat3(modelMatrix) * vec3(safeUvOff, 0.0));
+  gl_Position = projectionMatrix * viewMatrix * world;
 }
-export { studio, discMaterial, depthOfField };
+`;
+
+// 浏览态专属轻量化三灯三阶 1600nm 光栅衍射着色器：彻底剔除未使用的 uEtched 采样，杜绝负数 pow 触发 Mali GPU NaN，支持 uLight 浅色瓷白补偿与 uPlaying 微光提示
+const fragment = `
+precision highp float;
+uniform sampler2D uArt;
+uniform float uLight;
+uniform float uPlaying;
+varying vec2 vUv;
+varying vec3 vPosition;
+varying vec3 vNormal;
+varying vec3 vRadial;
+
+vec3 spectrum(float wavelength) {
+  float dr = (wavelength - 615.0) / 49.0;
+  float dg = (wavelength - 540.0) / 39.0;
+  float db = (wavelength - 451.0) / 32.0;
+  return vec3(
+    exp(-(dr * dr)),
+    exp(-(dg * dg)),
+    exp(-(db * db))
+  );
+}
+
+void main() {
+  vec2 p = vUv - 0.5;
+  float r = length(p);
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  vec3 V = normalize(cameraPosition - vPosition);
+  vec3 radial = normalize(vRadial + vec3(1e-6));
+
+  vec3 rain = vec3(0.0);
+  float silver = 0.0;
+  for (int i = 0; i < 3; i++) {
+    vec3 lamp = i == 0
+      ? vec3(-4.0, 5.0, 7.0)
+      : (i == 1 ? vec3(5.0, 2.0, 6.0) : vec3(-2.0, -5.0, 4.0));
+    vec3 L = normalize(lamp - vPosition);
+    vec3 directions = L + V;
+    float pathDifferenceNm = 1600.0 * abs(dot(directions, radial));
+    for (int order = 1; order <= 3; order++) {
+      float wavelength = pathDifferenceNm / float(order);
+      rain += spectrum(wavelength) * (0.62 / float(order));
+    }
+    vec3 H = normalize(L + V);
+    silver += pow(max(1e-5, dot(N, H)), 38.0) * 0.28;
+  }
+
+  vec4 art = texture2D(uArt, vUv);
+  float diffScale = mix(0.20, 0.14, uLight) + uPlaying * 0.08;
+  float specScale = mix(0.18, 0.12, uLight);
+  vec3 printed = art.rgb * (mix(0.96, 1.03, uLight) + silver * specScale) + rain * diffScale;
+
+  // 外缘聚碳酸酯折光边，浅色模式保持透亮瓷白质感，正在播放曲目叠加克制高亮边
+  float edge = smoothstep(0.491, 0.498, r);
+  vec3 rimTint = mix(vec3(0.68, 0.75, 0.80), vec3(0.88, 0.90, 0.92), uLight);
+  vec3 playTint = mix(vec3(0.85, 0.93, 0.61), vec3(0.26, 0.36, 0.25), uLight);
+  vec3 finalEdge = mix(rimTint, playTint, uPlaying * 0.65) + rain * 0.15;
+  vec3 color = mix(printed, finalEdge, edge * 0.92);
+
+  gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** 创建焦点及近邻唱片使用的全光学三灯衍射材质 */
+function discMaterial(coverTexture, isLight = false) {
+    return new THREE.ShaderMaterial({
+        vertexShader: vertex,
+        fragmentShader: fragment,
+        uniforms: {
+            uArt: { value: coverTexture },
+            uLight: { value: isLight ? 1.0 : 0.0 },
+            uPlaying: { value: 0.0 },
+        },
+        side: THREE.DoubleSide,
+    });
+}
+
+/** 统一管理舞台四灯布光与 PMREM 棚拍环境，明暗主题一键无损切换 */
+function createStageLighting(scene, renderer, darkBg, lightBg) {
+    const ambientLight = new THREE.AmbientLight('#E2E8EE', 0.65);
+    const keyLight = new THREE.DirectionalLight('#FFFFFF', 1.1);
+    keyLight.position.set(-4, 6, 9);
+    const fillLight = new THREE.DirectionalLight('#C6D9FC', 0.45);
+    fillLight.position.set(5, 1, 6);
+    const lowerLight = new THREE.DirectionalLight('#FFFFFF', 0.35);
+    lowerLight.position.set(-2, -5, 4);
+    scene.add(ambientLight, keyLight, fillLight, lowerLight);
+
+    let envTarget = null;
+    function rebuildEnv(isLight) {
+        const prev = envTarget;
+        envTarget = studio(renderer, isLight);
+        scene.environment = envTarget.texture;
+        scene.environmentIntensity = isLight ? 0.85 : 1.0;
+        if (prev) prev.dispose();
+    }
+
+    function applyTheme(isDark) {
+        const isLight = !isDark;
+        scene.background.set(isDark ? darkBg : lightBg);
+        rebuildEnv(isLight);
+        ambientLight.color.set(isLight ? '#FFFFFF' : '#E2E8EE');
+        ambientLight.intensity = isLight ? 1.02 : 0.65;
+        keyLight.intensity = isLight ? 0.85 : 1.1;
+        fillLight.color.set(isLight ? '#EAF0FA' : '#C6D9FC');
+        fillLight.intensity = isLight ? 0.4 : 0.45;
+        lowerLight.intensity = isLight ? 0.3 : 0.35;
+        renderer.toneMappingExposure = isLight ? 1.04 : 0.98;
+    }
+
+    applyTheme(true);
+    return { applyTheme, rebuildEnv };
+}
+
+export { studio, discMaterial, createStageLighting };

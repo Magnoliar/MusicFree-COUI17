@@ -1,330 +1,774 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-import { demoItems } from './artwork.js';
-import glb from './assets/jewel_case.glb';
-import { studio } from './optics.js';
-import { createRecordFactory } from './records.js';
-import { createUI } from './ui.js';
+import { createArtworkPipeline, loadBinaryAsset } from './artwork.js';
+import { createStageLighting } from './optics.js';
+import { createRecordPool } from './records.js';
+import { bindStageGestures, createRulerUI } from './ui.js';
 
-const canvas=document.querySelector('#stage');
-const state={mode:'wave',collectionMode:'wave',space:'today',libraryKind:'album',scaleSort:'recent',theme:'dark',playerView:'closed',
-  active:5,count:12,scroll:5,scrollVelocity:0,playing:false,elapsed:86,ready:false,favorite:false,archived:true,quality:'FLAC',lyrics:[],activeLyricIndex:0,backdropDepth:0,translation:false};
-const motion={player:0,shelf:0,orbitX:0,orbitY:0,targetX:0,targetY:0,lyrics:0,depth:0};
-let items=demoItems.map(item=>({...item})),records=[],makeRecord,lastTick=5,lastTime=0;
-let drag=null,animationId=0,frames=0,transitioning=true,pressPending=false;
-const received=[],errors=[];
-function emit(type,payload={}){
-  const message={type,...payload};received.push(message);
-  if(received.length>40)received.shift();
-  window.ReactNativeWebView?.postMessage(JSON.stringify({type,payload}));
-  window.dispatchEvent(new CustomEvent('discstage',{detail:message}));
+const DARK_BG = '#08090B';
+const LIGHT_BG = '#F6F5F1';
+const GLB_ASSET_URL = './jewel_case.glb';
+const SETTLE_THRESHOLD_FRAMES = 10;
+
+const canvas = document.querySelector('#stage');
+const state = {
+    ready: false,
+    layoutMode: 'wave',
+    isDark: true,
+    paused: false,
+    active: 0,
+    count: 0,
+    scroll: 0,
+    scrollVelocity: 0,
+    playingMediaKey: null,
+};
+const motion = { shelf: 0, pullPreview: 0, pullTarget: 0 };
+
+let items = [];
+let recordPool = null;
+let animationId = 0;
+let sleeping = true;
+let settledFrames = 0;
+let lastTime = 0;
+let frames = 0;
+let lastTickIndex = -1;
+let isScrubbing = false;
+let openLiftAnim = null;
+let fpsProbe = null;
+let queuedItems = null;
+let queuedFocus = null;
+let viewportWidth = 1;
+let viewportHeight = 1;
+
+const errors = [];
+
+const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+const ease = (cur, target, dt, speed) =>
+    THREE.MathUtils.lerp(cur, target, 1 - Math.exp(-speed * dt));
+
+function emit(type, payload = {}) {
+    window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload }));
+    window.dispatchEvent(
+        new CustomEvent('discstage', { detail: { type, ...payload } }),
+    );
 }
-function haptic(style){emit('haptic',{style,kind:style});}
-function item(){return items[state.active];}
-function clamp(n,lo,hi){return Math.max(lo,Math.min(hi,n));}
-function sync(){ui.update(state,item());}
-function setMode(mode){
-  if(!['wave','shelf','player','lyrics'].includes(mode))throw new TypeError('Unknown stage mode');
-  if(mode==='player'&&state.mode!=='player'){
-    if(state.mode!=='lyrics')state.collectionMode=state.mode;state.scroll=state.active;state.scrollVelocity=0;
-    state.playerView='open';
-    motion.targetX=motion.targetY=0;
-  }
-  state.mode=mode;sync();emit('modeChange',{mode});
+const haptic = style => emit('haptic', { style, kind: style });
+function emitFocusChange(index) {
+    const current = items[index];
+    if (current) emit('focusChange', { index, item: current });
 }
-function setTheme(theme){
-  if(!['dark','light'].includes(theme))throw new TypeError('Unknown stage theme');
-  state.theme=theme;ui.theme(theme);sync();
-  scene.background.set(theme==='dark'?'#000000':'#ffffff');
+
+function findPlayingIndex() {
+    if (!state.playingMediaKey || !items.length) return -1;
+    for (let i = 0; i < items.length; i += 1) {
+        if (
+            items[i].mediaKey === state.playingMediaKey ||
+            items[i].id === state.playingMediaKey
+        )
+            return i;
+    }
+    return -1;
 }
-function setPlayerView(view){
-  if(!['closed','open','metallic'].includes(view))throw new TypeError('Unknown player view');
-  state.playerView=view;sync();emit('playerViewChange',{view});
+
+function stopLoop() {
+    if (animationId) {
+        cancelAnimationFrame(animationId);
+        animationId = 0;
+    }
+    lastTime = 0;
+    sleeping = true;
 }
-function setActiveIndex(index){
-  if(!Number.isInteger(index)||index<0||index>=items.length)throw new RangeError('Invalid record index');
-  state.active=index;state.elapsed=0;state.activeLyricIndex=0;sync();emit('activeChange',{index,item:item()});
+
+function wake() {
+    if (!state.ready || state.paused || document.hidden) return;
+    settledFrames = 0;
+    if (!animationId) {
+        sleeping = false;
+        lastTime = 0;
+        animationId = requestAnimationFrame(frame);
+    }
 }
-function setPlaying(playing){state.playing=Boolean(playing);sync();emit('togglePlay',{playing:state.playing});}
-function seek(progress){state.elapsed=clamp(Number(progress)||0,0,1)*item().duration;emit('seek',{timeSec:state.elapsed});}
-function seekTo(seconds){state.elapsed=clamp(Number(seconds)||0,0,item().duration);emit('seek',{timeSec:state.elapsed});haptic('click');}
-function back(){setMode(state.collectionMode);motion.targetX=motion.targetY=0;}
-function triggerPressAndCase(){
-  if(state.mode!=='player')setMode('player');
-  state.playerView='open';
-  const r=records[state.active];r.press=-.7;pressPending=true;sync();
-}
-const ui=createUI({
-  theme:()=>setTheme(state.theme==='dark'?'light':'dark'),mode:setMode,view:setPlayerView,
-  space:v=>{state.space=v;state.collectionMode=v==='today'?'wave':'shelf';sync();haptic('click');emit('spaceChange',{space:v});},
-  library:v=>{state.libraryKind=v;sync();haptic('click');emit('libraryKindChange',{kind:v});},sort:v=>{state.scaleSort=v;sync();haptic('click');emit('scaleSortChange',{sort:v});},
-  back,step:d=>setActiveIndex(clamp(state.active+d,0,items.length-1)),
-  skip:d=>{setActiveIndex((state.active+d+items.length)%items.length);haptic('heavy');emit('skip',{direction:d});},
-  play:()=>setPlaying(!state.playing),seek,seekAt:(el,x)=>{const r=el.getBoundingClientRect();seek((x-r.left)/r.width);haptic('tick');},seekCommit:()=>haptic('click'),seekTo,
-  favorite:()=>{state.favorite=!state.favorite;haptic('heavy');sync();emit('toggleFavorite',{favorite:state.favorite});if(!state.archived)triggerPressAndCase();},
-  route:()=>emit('openRouteSheet',{quality:state.quality}),more:()=>emit('openMore'),queue:()=>emit('openQueue'),similar:()=>emit('openSimilar'),
-  search:()=>emit('openSearch'),settings:()=>emit('openSettings'),drawer:()=>emit('openDrawer'),
-  fullLyrics:()=>setMode('lyrics'),closeLyrics:()=>setMode('player'),translation:()=>{state.translation=!state.translation;sync();},lyricSearch:()=>emit('openLyricSearch'),
-  lyricStep:d=>{if(!state.lyrics.length)return;state.activeLyricIndex=clamp(state.activeLyricIndex+d,0,state.lyrics.length-1);haptic('tick');sync();},
-  seekKey:key=>seek(key==='Home'?0:key==='End'?1:(state.elapsed+(key==='ArrowRight'?5:-5))/item().duration),
+
+const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance',
 });
-function setItems(next){
-  if(!Array.isArray(next)||!next.length||next.length>48)throw new TypeError('setItems expects 1 to 48 records');
-  const normalized=next.map((o,i)=>{
-    if(!o||typeof o.id!=='string'||typeof o.title!=='string'||typeof o.artist!=='string'){
-      throw new TypeError('Every record needs id, title and artist');
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.98;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(DARK_BG);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 70);
+camera.position.set(0, 0.18, 9.6);
+
+const lighting = createStageLighting(scene, renderer, DARK_BG, LIGHT_BG);
+const artworkPipeline = createArtworkPipeline(renderer, wake);
+
+function applyLiveScroll(nextScroll, minBound, maxBound) {
+    state.scroll = clamp(nextScroll, minBound, maxBound);
+    const idx = clamp(Math.round(state.scroll), 0, items.length - 1);
+    if (idx !== lastTickIndex) {
+        lastTickIndex = idx;
+        haptic('tick');
     }
-    if(!['archived','streaming'].includes(o.archiveState))throw new TypeError('Invalid archiveState');
-    return {...o,palette:o.palette||'blue',year:o.year||2026,
-      duration:Number(o.duration)>0?Number(o.duration):240,format:o.format||'FLAC'};
-  });
-  // 幂等保护：同批次 ID 列表原地更新元数据，绝不销毁重建 3D 场景或打断用户滑动
-  if(records.length===normalized.length&&normalized.every((o,i)=>items[i]?.id===o.id)){
-    items=normalized;
-    records.forEach((r,i)=>{r.item=items[i];});
-    sync();
-    return;
-  }
-  records.forEach(r=>r.dispose());items=normalized;
-  records=items.map((o,i)=>{const r=makeRecord(o,i);scene.add(r.root);return r;});
-  state.count=items.length;state.active=clamp(state.active,0,items.length-1);
-  state.scroll=state.active;lastTick=state.active;state.elapsed=0;sync();
+    if (idx !== state.active) {
+        state.active = idx;
+        emitFocusChange(idx);
+    }
+    ruler.markDirty();
+    wake();
 }
 
-function setPlayback(playback={}){
-  if(typeof playback.playing==='boolean')state.playing=playback.playing;
-  if(Number.isFinite(playback.position))state.elapsed=clamp(playback.position,0,item().duration);
-  if(playback.track){const index=items.findIndex(i=>i.id===playback.track.id);if(index>=0)state.active=index;else items[state.active]={...item(),...playback.track};}
-  if(Number.isFinite(playback.duration)&&playback.duration>0)items[state.active]={...item(),duration:playback.duration};
-  if(Number.isFinite(playback.position))state.elapsed=clamp(playback.position,0,item().duration);
-  state.favorite=Boolean(playback.favorite);state.archived=Boolean(playback.archived);state.quality=playback.quality||item().quality||item().format||'在线';
-  if(Array.isArray(playback.lyrics))state.lyrics=playback.lyrics;
-  if(Number.isInteger(playback.activeLyricIndex))state.activeLyricIndex=playback.activeLyricIndex;
-  sync();
-}
-function setSpace(space){if(!['today','library'].includes(space))throw new TypeError('Unknown space');state.space=space;state.collectionMode=space==='today'?'wave':'shelf';if(state.mode!=='player'&&state.mode!=='lyrics')state.mode=state.collectionMode;sync();}
-function setLibraryKind(kind){if(!['album','playlist'].includes(kind))throw new TypeError('Unknown library kind');state.libraryKind=kind;sync();}
-function setScaleSort(sort){if(!['recent','year','artist'].includes(sort))throw new TypeError('Unknown library sort');state.scaleSort=sort;sync();}
-function setBackdropDepth(progress){state.backdropDepth=clamp(Number(progress)||0,0,1);}
-function setSafeArea(insets={}){document.documentElement.style.setProperty('--safe-top',`${Math.max(0,Number(insets.top)||0)}px`);document.documentElement.style.setProperty('--safe-bottom',`${Math.max(0,Number(insets.bottom)||0)}px`);}
-function updateArtwork(id,dataUri){const index=items.findIndex(item=>item.id===id);if(index<0||!dataUri)return;records[index]?.updateArtwork?.(dataUri).catch(()=>{});}
-function flipDiscSide(){setPlayerView(state.playerView==='metallic'?'open':'metallic');haptic('click');}
-const bridge={setMode,setTheme,setPlayerView,setActiveIndex,setPlaying,setItems,setPlayback,setSpace,setLibraryKind,setScaleSort,setBackdropDepth,setSafeArea,updateArtwork,flipDiscSide,triggerPressAndCase,
-  getState:()=>({...state}),
-  getDiagnostics:()=>({ready:state.ready,webgl2:renderer.capabilities.isWebGL2,
-    renderer:renderer.getContext().getParameter(renderer.getContext().RENDERER),
-    frames,drawCalls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
-    transitioning,errors:[...errors],events:[...received],modelNodes:records[0]?Object.keys(records[0].parts):[],
-    lidAngle:records[state.active]?.open,ejected:records[state.active]?.eject,
-    background:`#${scene.background.getHexString()}`,settledFrames,
-  }),
-};
-window.DiscStageBridge=bridge;
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.98;
-renderer.outputColorSpace=THREE.SRGBColorSpace;
-const scene=new THREE.Scene();scene.background=new THREE.Color('#000000');
-const camera=new THREE.PerspectiveCamera(35,1,.1,70);camera.position.set(0,.25,11);
-const environment=studio(renderer);scene.environment=environment.texture;scene.environmentIntensity=1.0;
-scene.add(new THREE.AmbientLight('#e2e8ee',.65));
-const key=new THREE.DirectionalLight('#ffffff',1.1);key.position.set(-4,6,9);scene.add(key);
-const fill=new THREE.DirectionalLight('#c6d9fc',.45);fill.position.set(5,1,6);scene.add(fill);
-const lower=new THREE.DirectionalLight('#ffffff',.35);lower.position.set(-2,-5,4);scene.add(lower);
-function resize(){
-  const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
-}
-addEventListener('resize',resize);resize();
-addEventListener('error',e=>{errors.push(e.message);emit('error',{message:e.message});});
-canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();cancelAnimationFrame(animationId);emit('contextLost');});
-canvas.addEventListener('webglcontextrestored',()=>{lastTime=0;animationId=requestAnimationFrame(frame);emit('contextRestored');});
-const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();
-function pick(x,y){
-  pointer.set(x/innerWidth*2-1,-y/innerHeight*2+1);raycaster.setFromCamera(pointer,camera);
-  return raycaster.intersectObjects(records.map(r=>r.root),true).find(hit=>hit.object.isMesh);
-}
-function hitIndex(hit){
-  if(!hit)return -1;let o=hit.object;
-  while(o&&o.parent!==scene)o=o.parent;
-  return records.findIndex(r=>r.root===o);
-}
-canvas.onpointerdown=e=>{
-  canvas.setPointerCapture(e.pointerId);
-  drag={x:e.clientX,y:e.clientY,lastX:e.clientX,lastTime:e.timeStamp,startTime:e.timeStamp,moved:0,velocity:0,
-    startScroll:state.scroll,index:hitIndex(pick(e.clientX,e.clientY))};
-  state.scrollVelocity=0;
-};
-canvas.onpointermove=e=>{
-  if(!drag)return;
-  drag.moved=Math.max(drag.moved,Math.hypot(e.clientX-drag.x,e.clientY-drag.y));
-  if(state.mode==='player'){
-    motion.targetY=(e.clientX-drag.x)*.012;motion.targetX=(e.clientY-drag.y)*.009;
-  }else{
-    const dt=Math.max(8,e.timeStamp-drag.lastTime);
-    drag.velocity=(drag.lastX-e.clientX)/dt*.012;
-    state.scroll=clamp(drag.startScroll+(drag.x-e.clientX)/95,-.2,items.length-.8);
-    const index=clamp(Math.round(state.scroll),0,items.length-1);
-    if(index!==lastTick){lastTick=index;haptic('tick');}
-    if(index!==state.active){state.active=index;state.elapsed=0;sync();emit('activeChange',{index,item:item()});}
-  }
-  drag.lastX=e.clientX;drag.lastTime=e.timeStamp;
-};
-function release(e,cancelled=false){
-  if(!drag)return;
-  if(!cancelled&&drag.moved<7&&drag.index>=0){
-    if(state.mode!=='player'&&state.mode!=='lyrics'){
-      if(drag.index!==state.active)setActiveIndex(drag.index);else{emit('openItem',{index:state.active,item:item()});setMode('player');}
-    }
-  }else if(!cancelled&&state.mode==='player'){
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y,dt=Math.max(1,e.timeStamp-drag.startTime),speed=Math.hypot(dx,dy)/dt;
-    if(drag.y<innerHeight*.2&&dy>105&&Math.abs(dx)<70){setPlayerView('closed');emit('dismissPlayer');back();}
-    else if(drag.x>innerWidth*.56&&drag.y>innerHeight*.17&&drag.y<innerHeight*.58&&Math.abs(dx)>65&&speed>.55){
-      const direction=dx<0?1:-1;setActiveIndex((state.active+direction+items.length)%items.length);haptic('heavy');emit('skip',{direction});
-    }
-    else if(state.mode==='lyrics'&&dx>90&&drag.x<innerWidth*.16){setMode('player');}
-    else if(state.mode!=='lyrics'&&drag.y>95&&Math.abs(dx)<75){setPlayerView('closed');emit('dismissPlayer');back();}
-  }else if(!cancelled){
-    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(state.mode!=='player'&&state.space==='today'&&drag.y<innerHeight*.22&&dy>95){
-      haptic('tick');emit('refreshDaily');state.scroll=state.active;sync();drag=null;return;
-    }
-    if(state.mode!=='player'&&state.space==='today'&&drag.y>innerHeight*.35&&drag.y<innerHeight*.72&&dy< -90&&Math.abs(dx)<55){
-      const disliked=item();haptic('heavy');emit('dislikeTrack',{item:disliked});setActiveIndex(clamp(state.active+1,0,items.length-1));drag=null;return;
-    }
-    if(state.mode!=='player'&&drag.y>innerHeight*.82&&dy< -65){emit('openDrawer');drag=null;return;}
-    state.scrollVelocity=clamp(drag.velocity*80,-5,5);
-    const target=clamp(Math.round(state.scroll+state.scrollVelocity*.24),0,items.length-1);
-    if(target!==state.active)setActiveIndex(target);
-  }
-  drag=null;motion.targetX=motion.targetY=0;
-}
-canvas.onpointerup=e=>release(e);canvas.onpointercancel=e=>release(e,true);
-canvas.ondblclick=e=>{if(state.mode==='player'&&e.clientX>innerWidth*.55&&e.clientY>innerHeight*.17&&e.clientY<innerHeight*.58)flipDiscSide();};
-canvas.onwheel=e=>{
-  e.preventDefault();if(state.mode!=='player')setActiveIndex(clamp(state.active+Math.sign(e.deltaY||e.deltaX),0,items.length-1));
-},{passive:false};
-addEventListener('keydown',e=>{
-  if(e.target instanceof HTMLButtonElement||e.target?.id==='waveform')return;
-  if(e.key==='Escape')back();
-  if(e.key==='ArrowRight')setActiveIndex(clamp(state.active+1,0,items.length-1));
-  if(e.key==='ArrowLeft')setActiveIndex(clamp(state.active-1,0,items.length-1));
-  if(e.code==='Space'){e.preventDefault();setPlaying(!state.playing);}
+const ruler = createRulerUI({
+    getCount: () => items.length,
+    getScroll: () => state.scroll,
+    onResize: () => wake(),
+    onScrubStart: () => {
+        isScrubbing = true;
+        state.scrollVelocity = 0;
+        lastTickIndex = state.active;
+        wake();
+    },
+    onScrubMove: nextScroll => {
+        if (items.length) applyLiveScroll(nextScroll, 0, items.length - 1);
+    },
+    onScrubTap: offsetSteps => {
+        isScrubbing = false;
+        if (!items.length) return;
+        const nextIdx = clamp(state.active + offsetSteps, 0, items.length - 1);
+        if (nextIdx !== state.active) {
+            state.active = nextIdx;
+            lastTickIndex = nextIdx;
+            haptic('tick');
+            emitFocusChange(nextIdx);
+        }
+        ruler.markDirty();
+        wake();
+    },
+    onScrubEnd: () => {
+        isScrubbing = false;
+        if (!items.length) return;
+        const snapped = clamp(Math.round(state.scroll), 0, items.length - 1);
+        if (snapped !== state.active) {
+            state.active = snapped;
+            emitFocusChange(snapped);
+        }
+        ruler.markDirty();
+        wake();
+    },
 });
 
-const targetPosition=new THREE.Vector3(),targetRotation=new THREE.Euler(),targetQuaternion=new THREE.Quaternion();
-const focusPosition=new THREE.Vector3(),viewPosition=new THREE.Vector3();
-let settledFrames=0;
-const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-function ease(current,target,dt,speed=7){return THREE.MathUtils.lerp(current,target,1-Math.exp(-speed*dt));}
-function spring(r,target,dt){
-  const delta=target.clone().sub(r.root.position);
-  r.velocity.addScaledVector(delta,dt*92);r.velocity.multiplyScalar(Math.exp(-dt*17));
-  r.root.position.addScaledVector(r.velocity,dt);
+const gestures = bindStageGestures(canvas, {
+    getCount: () => items.length,
+    getScroll: () => state.scroll,
+    getActive: () => state.active,
+    getViewportHeight: () => viewportHeight,
+    pickItemIndex: (x, y) =>
+        recordPool
+            ? recordPool.pickItemIndex(
+                  x,
+                  y,
+                  viewportWidth,
+                  viewportHeight,
+                  camera,
+              )
+            : -1,
+    haptic,
+    onDragStart: () => {
+        state.scrollVelocity = 0;
+        lastTickIndex = state.active;
+        wake();
+    },
+    onHorizontalScroll: nextScroll => {
+        if (items.length)
+            applyLiveScroll(
+                nextScroll,
+                -0.25,
+                Math.max(0, items.length - 0.75),
+            );
+    },
+    onDislikePreview: preview => {
+        const slot = recordPool?.getSlotByItemIndex(state.active);
+        if (slot) slot.liftOffset = preview;
+        wake();
+    },
+    onRefreshPreview: pull => {
+        motion.pullTarget = pull;
+        wake();
+    },
+    onDragEnd: (dragState, dy, cancelled) => {
+        motion.pullTarget = 0;
+        if (!cancelled && items.length > 0) {
+            if (dragState.moved < 10 && dragState.lock === 'none') {
+                if (
+                    dragState.hitIndex >= 0 &&
+                    dragState.hitIndex < items.length
+                ) {
+                    if (dragState.hitIndex !== state.active) {
+                        state.active = dragState.hitIndex;
+                        lastTickIndex = dragState.hitIndex;
+                        haptic('tick');
+                        emitFocusChange(dragState.hitIndex);
+                    } else {
+                        openLiftAnim = { elapsed: 0, duration: 0.1 };
+                        haptic('click');
+                        emit('openItem', {
+                            index: state.active,
+                            item: items[state.active],
+                        });
+                    }
+                }
+            } else if (dragState.lock === 'x') {
+                state.scrollVelocity = clamp(dragState.velocityX * 72, -6, 6);
+                const target = clamp(
+                    Math.round(state.scroll + state.scrollVelocity * 0.22),
+                    0,
+                    items.length - 1,
+                );
+                if (target !== state.active) {
+                    state.active = target;
+                    lastTickIndex = target;
+                    emitFocusChange(target);
+                }
+            } else if (
+                dragState.lock === 'dislike' &&
+                dy < -95 &&
+                items[state.active]
+            ) {
+                haptic('heavy');
+                emit('dislikeItem', {
+                    index: state.active,
+                    item: items[state.active],
+                });
+            } else if (dragState.lock === 'refresh' && dy > 75) {
+                haptic('tick');
+                emit('refresh');
+            }
+        }
+        ruler.markDirty();
+        wake();
+    },
+    onWheelStep: step => {
+        if (!items.length) return;
+        const next = clamp(state.active + step, 0, items.length - 1);
+        if (next !== state.active) {
+            state.active = next;
+            lastTickIndex = next;
+            haptic('tick');
+            emitFocusChange(next);
+            ruler.markDirty();
+            wake();
+        }
+    },
+});
+
+function resize() {
+    viewportWidth = Math.max(1, window.innerWidth);
+    viewportHeight = Math.max(1, window.innerHeight);
+    const aspect = viewportWidth / viewportHeight;
+    renderer.setSize(viewportWidth, viewportHeight, false);
+    camera.aspect = aspect;
+    camera.position.z = THREE.MathUtils.clamp(
+        3.3 / Math.max(aspect * 0.6306, 0.28),
+        7.8,
+        11.2,
+    );
+    // 按画布宽高比平滑插值相机高度，避免高度微调（如撤销条或软键盘）跨过阈值产生阶跃跳变
+    const yFactor = clamp((aspect - 0.55) / 0.25, 0, 1);
+    camera.position.y = THREE.MathUtils.lerp(0.24, 0.14, yFactor);
+    camera.updateProjectionMatrix();
+    ruler.markDirty();
+    wake();
 }
-function animateRecord(r,i,dt,t){
-  const d=i-state.scroll,selected=i===state.active,p=motion.player,s=motion.shelf;
-  const wave={x:d*1.08,y:.68+Math.sin(d*.82)*.55-d*.14,z:-Math.abs(d)*.52,
-    rx:.06,ry:-.16-d*.22,rz:-.14+d*.17};
-  const shelf={x:d*.96+.02,y:.48,z:-Math.abs(d)*.82,
-    rx:0,ry:Math.abs(d)<.1?1.43:(d<0?.91:-.91),rz:0};
-  targetPosition.set(THREE.MathUtils.lerp(wave.x,shelf.x,s),
-    THREE.MathUtils.lerp(wave.y,shelf.y,s),THREE.MathUtils.lerp(wave.z,shelf.z,s));
-  targetRotation.set(THREE.MathUtils.lerp(wave.rx,shelf.rx,s),
-    THREE.MathUtils.lerp(wave.ry,shelf.ry,s),THREE.MathUtils.lerp(wave.rz,shelf.rz,s));
-  const playerMode=state.mode==='player'||state.mode==='lyrics';
-  const openTarget=selected&&playerMode&&state.playerView!=='closed'?1:0;
-  const ejectTarget=selected&&playerMode&&state.playerView==='metallic'?1:0;
-  const before=r.open;r.open=ease(r.open,openTarget,dt,18);r.eject=ease(r.eject,ejectTarget,dt,18);
-  if(Math.abs(before-openTarget)>.004&&Math.abs(r.open-openTarget)<=.004&&selected)haptic('snap');
-  if(selected){
-    const offset=r.open*(1-r.eject)*.63;
-    targetPosition.lerp(new THREE.Vector3(offset,1.00,0),p);
-    const playerRotation=new THREE.Euler(motion.orbitX-.035*(1-r.eject),motion.orbitY+.025*(1-r.eject),0);
-    targetRotation.set(THREE.MathUtils.lerp(targetRotation.x,playerRotation.x,p),
-      THREE.MathUtils.lerp(targetRotation.y,playerRotation.y,p),THREE.MathUtils.lerp(targetRotation.z,playerRotation.z,p));
-  }else{
-    targetPosition.x+=Math.sign(d||1)*p*4;targetPosition.z-=p*11;
-  }
-  if(!reduced)targetPosition.y+=Math.sin(t*.65+i*.42)*.012*(1-p);
-  spring(r,targetPosition,dt);
-  targetQuaternion.setFromEuler(targetRotation);r.root.quaternion.slerp(targetQuaternion,1-Math.exp(-dt*7));
-  r.settled=r.root.quaternion.angleTo(targetQuaternion)<.002&&r.velocity.length()<.02;
-  const collectionScale=THREE.MathUtils.lerp(selected?10.5:9.5,selected?16:10.5,s);
-  const depth=state.backdropDepth;
-  const scale=THREE.MathUtils.lerp(collectionScale,15-r.open*6.5+r.eject*6.5,p)*(1-depth*.1);
-  r.model.scale.setScalar(scale);
-  r.parts.CaseLidPivot.rotation.y=-r.open*Math.PI;
-  r.material.uniforms.uMetal.value=ease(r.material.uniforms.uMetal.value,r.eject,dt,7);
-  const torque=selected&&state.playing?1:0;r.spin=ease(r.spin,torque,dt,1.8);
-  if(r.spin>.001)r.disc.rotation.z-=dt*r.spin*.45;
-  else r.disc.rotation.z=ease(r.disc.rotation.z,0,dt,7);
-  r.disc.position.set(.006-r.eject*.006,0,-.0003+r.eject*.022);
-  r.disc.rotation.x=Math.sin(r.eject*Math.PI)*-.8;
-  r.disc.rotation.y=Math.sin(r.eject*Math.PI)*1.8;
-  const caseScale=Math.max(.001,1-r.eject);
-  for(const name of ['CaseTray','CaseLidPivot','CenterHub'])r.parts[name].scale.setScalar(caseScale);
-  r.parts.FrontBooklet.visible=selected&&state.playerView==='closed'&&p>.7;
-  const archived=r.item.archiveState==='archived';
-  if(pressPending&&selected){
-    r.press=Math.min(1,r.press+dt*.75);
-    r.parts.SpineInsert.visible=true;r.parts.SpineInsert.position.y=(1-r.press)*.16;
-    if(r.press===1){r.item.archiveState='archived';pressPending=false;setPlayerView('closed');
-      haptic('snap');emit('archiveComplete',{id:r.item.id});sync();}
-  }else{
-    r.parts.SpineInsert.visible=archived;r.parts.SpineInsert.position.y=0;
-  }
-  r.parts.SpineInsert.scale.setScalar(caseScale);r.parts.CenterHub.visible=archived;
-  r.root.visible=playerMode?selected:(Math.abs(d)<=3.4);
-  const edgeAlpha=selected?(state.theme==='light'?.22:.28):(state.theme==='light'?.10:.14);
-  r.edges.forEach(edge=>{edge.material.opacity=edgeAlpha;});
-}
-function frame(ms){
-  const dt=lastTime?Math.min((ms-lastTime)/1000,.065):.016;lastTime=ms;
-  const isPlayer=state.mode==='player'||state.mode==='lyrics';
-  motion.player=ease(motion.player,isPlayer?1:0,dt,5);
-  motion.lyrics=ease(motion.lyrics,state.mode==='lyrics'?1:0,dt,5);
-  motion.depth=ease(motion.depth,state.backdropDepth,dt,7);
-  motion.shelf=ease(motion.shelf,(state.mode==='player'?state.collectionMode:state.mode)==='shelf'?1:0,dt,6);
-  motion.orbitX=ease(motion.orbitX,motion.targetX,dt,8);motion.orbitY=ease(motion.orbitY,motion.targetY,dt,8);
-  if(!drag){state.scroll=ease(state.scroll,state.active,dt,7);state.scrollVelocity*=Math.exp(-dt*6);}
-  if(Math.round(state.scroll)!==lastTick){lastTick=Math.round(state.scroll);haptic('tick');}
-  records.forEach((r,i)=>animateRecord(r,i,dt,ms*.001));
-  if(state.playing&&state.mode==='player'){
-    state.elapsed+=dt;if(state.elapsed>=item().duration){state.elapsed=0;setPlaying(false);emit('ended',{id:item().id});}
-  }
-  const r=records[state.active];
-  r.root.getWorldPosition(focusPosition);viewPosition.copy(focusPosition).applyMatrix4(camera.matrixWorldInverse);
-  transitioning=motion.player>.002&&motion.player<.998||Math.abs(state.scroll-state.active)>.002||
-    Math.abs(motion.shelf-((state.mode==='player'?state.collectionMode:state.mode)==='shelf'?1:0))>.002||
-    Math.abs(r.eject-(isPlayer&&state.playerView==='metallic'?1:0))>.002||
-    Math.abs(r.open-(isPlayer&&state.playerView!=='closed'?1:0))>.002||Math.abs(motion.lyrics-(state.mode==='lyrics'?1:0))>.002||Math.abs(motion.depth-state.backdropDepth)>.002;
-  transitioning ||= records.some(record=>record.root.visible&&!record.settled);
-  settledFrames=transitioning?0:settledFrames+1;
-  ui.draw(state,item());
-  // 移动端直接硬件渲染主场景保 60-120fps，跳过高带宽 16-tap 全屏后处理拷贝
-  renderer.render(scene,camera);
-  frames++;animationId=requestAnimationFrame(frame);
+window.addEventListener('resize', resize);
+resize();
+
+window.addEventListener('error', e => {
+    errors.push(e.message);
+    emit('error', { message: e.message });
+});
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopLoop();
+    else if (!state.paused) wake();
+});
+canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault();
+    stopLoop();
+    emit('contextLost');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+    lighting.rebuildEnv(!state.isDark);
+    if (!state.paused) wake();
+    emit('contextRestored');
+});
+
+// ---------------- 对外冻结桥接接口 window.DiscStageBridge ----------------
+
+function normalizeItem(raw) {
+    return {
+        id: String(raw.id),
+        mediaKey: raw.mediaKey ? String(raw.mediaKey) : undefined,
+        kind: raw.kind || 'track',
+        title: String(raw.title || ''),
+        artist: String(raw.artist || ''),
+        album: raw.album ? String(raw.album) : undefined,
+        year:
+            raw.year !== undefined && raw.year !== null
+                ? String(raw.year)
+                : undefined,
+        artwork: typeof raw.artwork === 'string' ? raw.artwork : undefined,
+        inNas: Boolean(raw.inNas),
+        qualityLabel: raw.qualityLabel ? String(raw.qualityLabel) : undefined,
+        count: typeof raw.count === 'number' ? raw.count : undefined,
+    };
 }
 
-async function init(){
-  try{
-    const gltf=await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.byteLength),'');
-    makeRecord=createRecordFactory(gltf.scene,renderer);setItems(items);
-    state.lyrics=[
-      ['00:00','Neon spills across the empty avenue'],['00:18','A silver echo circles through the room'],
-      ['00:36','The city keeps its quiet after hours'],['00:54','Your shadow moves beneath the blue'],
-      ['01:12','Slow lights are turning into morning'],['01:26','I keep the night in fragments of you'],
-      ['01:44','The record glows against the dark'],['02:02','A distant signal finds its way back'],
-      ['02:20','Every small reflection starts to shimmer'],['02:38','And all the streets begin to breathe'],
-      ['02:56','We drift where all the colors meet'],['03:14','The last note hangs above the rooftops'],
-      ['03:32','A softer world comes into view'],['03:50','The needle turns, the sky turns silver'],
-      ['04:08','One more slow orbit around you'],['04:26','Until the room is still again'],
-    ].map(([stamp,text],i)=>({time:i*17,text}));
-    state.activeLyricIndex=5;
-    ui.theme(state.theme);state.ready=true;
-    const loading=document.querySelector('#loading');loading.style.opacity=0;setTimeout(()=>loading.remove(),450);
-    emit('ready',{version:1,webgl2:true});animationId=requestAnimationFrame(frame);
-  }catch(e){errors.push(e.message);document.querySelector('#loading span').textContent=e.message;emit('error',{message:e.message});}
+function setItems(nextList, focusIndex) {
+    const safeList = Array.isArray(nextList)
+        ? nextList.filter(o => o && typeof o.id === 'string').map(normalizeItem)
+        : [];
+    const hasExplicitFocus = Number.isFinite(focusIndex);
+    if (!state.ready || !recordPool) {
+        queuedItems = safeList;
+        if (hasExplicitFocus) queuedFocus = Math.trunc(focusIndex);
+        return;
+    }
+
+    // 幂等保护：同顺序同 ID 列表原地刷新元数据与封面，绝不重建对象池或打断滑动
+    if (
+        items.length === safeList.length &&
+        safeList.every((e, i) => items[i]?.id === e.id)
+    ) {
+        items = safeList;
+        if (hasExplicitFocus && items.length > 0) {
+            const clamped = clamp(Math.trunc(focusIndex), 0, items.length - 1);
+            if (clamped !== state.active) {
+                state.active = clamped;
+                lastTickIndex = clamped;
+            }
+        }
+        recordPool.syncWindow(
+            items,
+            state.active,
+            state.scroll,
+            state.playingMediaKey,
+            false,
+        );
+        ruler.markDirty();
+        wake();
+        return;
+    }
+
+    const prevIds = new Set(items.map(o => o.id));
+    const isFullSwap =
+        items.length === 0 || !safeList.some(o => prevIds.has(o.id));
+    items = safeList;
+    state.count = items.length;
+    if (!items.length) {
+        state.active = 0;
+        state.scroll = 0;
+        state.scrollVelocity = 0;
+        lastTickIndex = -1;
+    } else {
+        const desiredFocus = hasExplicitFocus
+            ? Math.trunc(focusIndex)
+            : state.active;
+        state.active = clamp(desiredFocus, 0, items.length - 1);
+        const shouldSnap = isFullSwap || frames === 0;
+        state.scroll = shouldSnap
+            ? state.active
+            : clamp(state.scroll, 0, items.length - 1);
+        if (shouldSnap) state.scrollVelocity = 0;
+        lastTickIndex = state.active;
+    }
+    if (frames === 0) motion.shelf = state.layoutMode === 'shelf' ? 1 : 0;
+    recordPool.syncWindow(
+        items,
+        state.active,
+        state.scroll,
+        state.playingMediaKey,
+        isFullSwap || frames === 0,
+    );
+    ruler.markDirty();
+    wake();
 }
+
+function setLayout(mode) {
+    if ((mode !== 'wave' && mode !== 'shelf') || state.layoutMode === mode)
+        return;
+    state.layoutMode = mode;
+    // 首次真正绘制前直接落位目标布局，消除冷启 wave 到 shelf 首帧形变闪烁
+    if (frames === 0) motion.shelf = mode === 'shelf' ? 1 : 0;
+    ruler.markDirty();
+    wake();
+}
+
+function setFocusedIndex(index, snapImmediately = false) {
+    if (!Number.isFinite(index)) return;
+    if (!state.ready || !recordPool) {
+        queuedFocus = Math.trunc(index);
+        return;
+    }
+    if (!items.length) return;
+    const clamped = clamp(Math.trunc(index), 0, items.length - 1);
+    if (clamped === state.active && Math.abs(state.scroll - clamped) < 0.01)
+        return;
+    state.active = clamped;
+    lastTickIndex = clamped;
+    state.scrollVelocity = 0;
+    if (snapImmediately || frames === 0) state.scroll = clamped;
+    else if (Math.abs(state.scroll - clamped) > 6)
+        state.scroll = clamped + Math.sign(state.scroll - clamped) * 2.2;
+    recordPool.syncWindow(
+        items,
+        state.active,
+        state.scroll,
+        state.playingMediaKey,
+        snapImmediately || frames === 0,
+    );
+    ruler.markDirty();
+    wake();
+}
+
+function setPlayingKey(mediaKey) {
+    const normalized =
+        typeof mediaKey === 'string' && mediaKey.length > 0 ? mediaKey : null;
+    if (state.playingMediaKey === normalized) return;
+    // 严守 I1：仅刷新匹配唱片的克制播放微标，绝不改写 active 或覆盖元数据
+    state.playingMediaKey = normalized;
+    recordPool?.updatePlayingKey(items, normalized);
+    ruler.markDirty();
+    wake();
+}
+
+function setTheme(isDarkInput) {
+    const nextDark =
+        typeof isDarkInput === 'string'
+            ? isDarkInput !== 'light'
+            : Boolean(isDarkInput);
+    if (state.isDark === nextDark) return;
+    state.isDark = nextDark;
+    ruler.setTheme(nextDark);
+    lighting.applyTheme(nextDark);
+    recordPool?.setTheme(!nextDark);
+    ruler.markDirty();
+    wake();
+}
+
+function setPaused(paused) {
+    const nextPaused = Boolean(paused);
+    if (state.paused === nextPaused) return;
+    state.paused = nextPaused;
+    if (nextPaused) stopLoop();
+    else wake();
+}
+
+function updateArtwork(id, uri) {
+    if (typeof id !== 'string' || typeof uri !== 'string' || !uri) return;
+    // 舞台尚未就绪时将预到达的封面补丁写入 queuedItems，避免静默丢失
+    if (!state.ready || !recordPool) {
+        if (queuedItems) {
+            const queuedIdx = queuedItems.findIndex(entry => entry.id === id);
+            if (queuedIdx >= 0) queuedItems[queuedIdx].artwork = uri;
+        }
+        return;
+    }
+    const matchedIndex = items.findIndex(entry => entry.id === id);
+    if (matchedIndex < 0) return;
+    items[matchedIndex].artwork = uri;
+    artworkPipeline.clearFailed(uri);
+    const cached = artworkPipeline.getCachedCover(uri);
+    if (cached) recordPool?.onCoverUploaded(uri, cached);
+    else
+        artworkPipeline.requestCover(
+            uri,
+            Math.abs(matchedIndex - state.active),
+        );
+    recordPool?.syncWindow(
+        items,
+        state.active,
+        state.scroll,
+        state.playingMediaKey,
+        false,
+    );
+    wake();
+}
+
+function getDiagnostics() {
+    const gl = renderer.getContext();
+    return {
+        ready: state.ready,
+        webgl2: renderer.capabilities.isWebGL2,
+        renderer: gl.getParameter(gl.RENDERER),
+        frames,
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        textures: renderer.info.memory.textures,
+        geometries: renderer.info.memory.geometries,
+        paused: state.paused,
+        sleeping,
+        settledFrames,
+        poolSize: recordPool ? recordPool.slots.length : 0,
+        itemCount: items.length,
+        active: state.active,
+        layoutMode: state.layoutMode,
+        isDark: state.isDark,
+        playingMediaKey: state.playingMediaKey,
+        background: `#${scene.background.getHexString()}`,
+        errors: [...errors],
+    };
+}
+
+/** 内置 Spike 1 ColorOS 120Hz 刷新率探针，统计真实渲染帧率与 P50/P95/Max 帧耗时 */
+function measureFps(targetFrames = 120) {
+    const count = clamp(Math.trunc(Number(targetFrames) || 120), 10, 600);
+    if (fpsProbe) {
+        fpsProbe.resolve({
+            fps: 0,
+            p50: 0,
+            p95: 0,
+            max: 0,
+            drawCalls: renderer.info.render.calls,
+            textures: renderer.info.memory.textures,
+            paused: state.paused,
+        });
+        fpsProbe = null;
+    }
+    return new Promise(resolve => {
+        const restorePaused = state.paused;
+        fpsProbe = {
+            remaining: count,
+            lastStamp: 0,
+            deltas: [],
+            resolve,
+            restorePaused,
+        };
+        if (restorePaused) state.paused = false;
+        wake();
+    });
+}
+
+window.DiscStageBridge = {
+    setItems,
+    setLayout,
+    setFocusedIndex,
+    setPlayingKey,
+    setTheme,
+    setPaused,
+    updateArtwork,
+    getDiagnostics,
+    measureFps,
+};
+
+// ---------------- 零 GC 渲染循环与按需休眠 ----------------
+
+function finalizeFpsProbe() {
+    const probe = fpsProbe;
+    fpsProbe = null;
+    camera.position.x = 0;
+    const sorted = [...probe.deltas].sort((a, b) => a - b);
+    const mean = sorted.length
+        ? sorted.reduce((acc, v) => acc + v, 0) / sorted.length
+        : 16.67;
+    const p50 = sorted.length ? sorted[Math.floor(sorted.length * 0.5)] : 0;
+    const p95 = sorted.length
+        ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]
+        : 0;
+    const max = sorted.length ? sorted[sorted.length - 1] : 0;
+    const report = {
+        fps: Math.round((1000 / Math.max(0.1, mean)) * 10) / 10,
+        p50: Math.round(p50 * 100) / 100,
+        p95: Math.round(p95 * 100) / 100,
+        max: Math.round(max * 100) / 100,
+        drawCalls: renderer.info.render.calls,
+        textures: renderer.info.memory.textures,
+        paused: Boolean(probe.restorePaused),
+    };
+    if (probe.restorePaused) {
+        state.paused = true;
+        stopLoop();
+    }
+    emit('fpsReport', report);
+    probe.resolve(report);
+}
+
+function frame(ms) {
+    animationId = 0;
+    if (state.paused || document.hidden) {
+        sleeping = true;
+        return;
+    }
+    const dt = lastTime ? Math.min((ms - lastTime) / 1000, 0.05) : 0.016;
+    lastTime = ms;
+
+    if (fpsProbe) {
+        if (fpsProbe.lastStamp > 0)
+            fpsProbe.deltas.push(ms - fpsProbe.lastStamp);
+        fpsProbe.lastStamp = ms;
+        camera.position.x = Math.sin(frames * 0.7) * 0.0004;
+    }
+
+    const targetShelf = state.layoutMode === 'shelf' ? 1 : 0;
+    motion.shelf = ease(motion.shelf, targetShelf, dt, 7);
+    motion.pullPreview = ease(motion.pullPreview, motion.pullTarget, dt, 14);
+
+    if (!gestures.isActive() && !isScrubbing && items.length > 0) {
+        state.scroll = ease(state.scroll, state.active, dt, 8);
+        state.scrollVelocity *= Math.exp(-dt * 7);
+        if (Math.abs(state.scrollVelocity) < 0.004) state.scrollVelocity = 0;
+    }
+
+    if (recordPool && items.length > 0) {
+        recordPool.syncWindow(
+            items,
+            state.active,
+            state.scroll,
+            state.playingMediaKey,
+            false,
+        );
+    }
+    const uploadedCover = artworkPipeline.flushOneUpload(
+        state.active,
+        items,
+        (uri, tex) => {
+            recordPool?.onCoverUploaded(uri, tex);
+        },
+    );
+    const renderedSpine = recordPool
+        ? recordPool.flushOneSpine(state.active, items)
+        : false;
+
+    let activeLift = 0;
+    if (openLiftAnim) {
+        openLiftAnim.elapsed += dt;
+        const progress = clamp(
+            openLiftAnim.elapsed / openLiftAnim.duration,
+            0,
+            1,
+        );
+        activeLift = Math.sin(progress * Math.PI);
+        if (progress >= 1) openLiftAnim = null;
+    }
+
+    let anyUnsettled = false;
+    if (recordPool) {
+        const dislikeLocked = gestures.getLock() === 'dislike';
+        for (let i = 0; i < recordPool.slots.length; i += 1) {
+            const slot = recordPool.slots[i];
+            recordPool.animateSlot(
+                slot,
+                dt,
+                state.scroll,
+                state.active,
+                motion.shelf,
+                activeLift,
+                motion.pullPreview,
+                dislikeLocked,
+            );
+            if (slot.root.visible && !slot.settled) anyUnsettled = true;
+        }
+    }
+
+    ruler.draw(state, findPlayingIndex());
+    renderer.render(scene, camera);
+    frames += 1;
+
+    if (fpsProbe) {
+        fpsProbe.remaining -= 1;
+        if (fpsProbe.remaining <= 0) {
+            finalizeFpsProbe();
+            if (state.paused) return;
+        } else {
+            animationId = requestAnimationFrame(frame);
+            return;
+        }
+    }
+
+    if (items.length === 0) {
+        settledFrames = SETTLE_THRESHOLD_FRAMES;
+        stopLoop();
+        return;
+    }
+
+    const hasPendingWork =
+        uploadedCover ||
+        renderedSpine ||
+        artworkPipeline.hasPendingUploads() ||
+        Boolean(recordPool?.hasPendingSpines());
+    const isAnimating =
+        gestures.isActive() ||
+        isScrubbing ||
+        openLiftAnim !== null ||
+        hasPendingWork ||
+        anyUnsettled ||
+        Math.abs(state.scroll - state.active) > 0.001 ||
+        Math.abs(state.scrollVelocity) > 0.004 ||
+        Math.abs(motion.shelf - targetShelf) > 0.001 ||
+        Math.abs(motion.pullPreview - motion.pullTarget) > 0.001;
+
+    settledFrames = isAnimating ? 0 : settledFrames + 1;
+    if (settledFrames >= SETTLE_THRESHOLD_FRAMES) {
+        state.scroll = state.active;
+        motion.shelf = targetShelf;
+        motion.pullPreview = motion.pullTarget;
+        ruler.draw(state, findPlayingIndex());
+        renderer.render(scene, camera);
+        stopLoop();
+        return;
+    }
+    animationId = requestAnimationFrame(frame);
+}
+
+async function init() {
+    try {
+        const buffer = await loadBinaryAsset(GLB_ASSET_URL);
+        const gltf = await new GLTFLoader().parseAsync(buffer, '');
+        recordPool = createRecordPool(
+            gltf.scene,
+            scene,
+            renderer,
+            artworkPipeline,
+        );
+        recordPool.setTheme(!state.isDark);
+        motion.shelf = state.layoutMode === 'shelf' ? 1 : 0;
+        state.ready = true;
+        if (queuedItems !== null) {
+            const pending = queuedItems;
+            const targetFocus = queuedFocus;
+            queuedItems = null;
+            queuedFocus = null;
+            setItems(pending, targetFocus);
+            for (let i = 0; i < recordPool.slots.length; i += 1) {
+                recordPool.animateSlot(
+                    recordPool.slots[i],
+                    0.016,
+                    state.scroll,
+                    state.active,
+                    motion.shelf,
+                    0,
+                    0,
+                    false,
+                );
+            }
+        } else if (queuedFocus !== null) {
+            const targetFocus = queuedFocus;
+            queuedFocus = null;
+            setFocusedIndex(targetFocus, true);
+        }
+        ruler.draw(state, findPlayingIndex());
+        renderer.render(scene, camera);
+        emit('ready', { version: 2, webgl2: renderer.capabilities.isWebGL2 });
+        if (items.length > 0 && !state.paused) wake();
+    } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        errors.push(message);
+        emit('error', { message });
+    }
+}
+
 init();

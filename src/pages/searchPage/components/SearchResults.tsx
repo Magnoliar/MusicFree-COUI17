@@ -51,23 +51,26 @@ export const SearchResults = memo(function SearchResultsView({
         fetchNextPage,
     } = useSearchResults(source, type, query);
 
-    // items 存 ref：handlePlay 仅依赖 clickBehavior 保持稳定，翻页追加时已有行不重渲染
     const itemsRef = useRef(items);
     useLayoutEffect(() => {
         itemsRef.current = items;
     }, [items]);
-    const handlePlay = useCallback((item: MusicItem) => {
-        // 仅 music 类型触发（renderItem 类型门控），此时 items 即 MusicItem[]
-        // 换队列只用当前来源已加载的单曲，绝不混源；fire-and-forget，错误由 core/player onError 恢复
-        const clickBehavior = config.get('basic.clickMusicInSearch');
-        if (clickBehavior === 'playMusicAndReplace') {
-            player
-                .replaceQueueAndPlay(item, itemsRef.current as MusicItem[])
-                .catch(() => {});
-        } else {
-            player.play(item).catch(() => {});
-        }
-    }, []);
+
+    // 搜索点播默认插播当前曲并保留既有队列；当用户显式开启「替换队列」时尊重设置，统一跳转播放页
+    const handlePlay = useCallback(
+        (item: MusicItem) => {
+            const clickBehavior = config.get('basic.clickMusicInSearch');
+            if (clickBehavior === 'playMusicAndReplace') {
+                player
+                    .replaceQueueAndPlay(item, itemsRef.current as MusicItem[])
+                    .catch(() => {});
+            } else {
+                player.insertAndPlayPreserveQueue(item).catch(() => {});
+            }
+            navigation.navigate('MusicDetail');
+        },
+        [navigation],
+    );
 
     // 歌手结果 → 插件歌手详情页：同歌单入口（DTO 存 stash、只传 ticket）
     const openArtist = useCallback(
