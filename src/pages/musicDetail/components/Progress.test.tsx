@@ -11,9 +11,12 @@ import { Progress, PROGRESS_SCRUB_HIT_HEIGHT } from './Progress';
 const mockProgress = { position: 10, duration: 200, buffered: 40 };
 const mockSeekTo = jest.fn((_sec: number) => Promise.resolve());
 let latestPanConfig: {
-    onBegin?: (e: { x: number }) => void;
+    onActivate?: (e: { x: number }) => void;
     onUpdate?: (e: { x: number }) => void;
-    onFinalize?: (e: { canceled: boolean }) => void;
+    onDeactivate?: (e: { canceled: boolean }) => void;
+} = {};
+let latestTapConfig: {
+    onActivate?: (e: { x: number }) => void;
 } = {};
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -22,6 +25,11 @@ jest.mock('react-native-gesture-handler', () => ({
         latestPanConfig = cfg;
         return cfg;
     },
+    useTapGesture: (cfg: typeof latestTapConfig) => {
+        latestTapConfig = cfg;
+        return cfg;
+    },
+    useExclusiveGestures: (pan: unknown) => pan,
 }));
 jest.mock('react-native-reanimated', () => {
     const { useRef } = jest.requireActual('react');
@@ -87,6 +95,7 @@ beforeEach(() => {
     mockProgress.buffered = 40;
     mockSeekTo.mockClear();
     latestPanConfig = {};
+    latestTapConfig = {};
 });
 
 afterEach(() => {
@@ -103,24 +112,33 @@ it('热区默认高度为 48dp，拖动仅预览、松手才提交 seekTo', asyn
     );
 
     act(() => {
-        latestPanConfig.onBegin?.({ x: 80 });
+        latestPanConfig.onActivate?.({ x: 80 });
         latestPanConfig.onUpdate?.({ x: 120 });
     });
     expect(mockSeekTo).not.toHaveBeenCalled();
     expect(scrubber().props.accessibilityValue.now).toBe(120);
 
     await act(async () => {
-        latestPanConfig.onFinalize?.({ canceled: false });
+        latestPanConfig.onDeactivate?.({ canceled: false });
     });
     expect(mockSeekTo).toHaveBeenCalledTimes(1);
     expect(mockSeekTo).toHaveBeenCalledWith(120);
 });
 
+it('single tap commits seek immediately', () => {
+    mountProgress();
+    act(() => {
+        latestTapConfig.onActivate?.({ x: 80 });
+    });
+    expect(mockSeekTo).toHaveBeenCalledTimes(1);
+    expect(mockSeekTo).toHaveBeenCalledWith(80);
+});
+
 it('position 追不上目标：超时后放弃乐观值、回到真实进度', async () => {
     mountProgress();
     await act(async () => {
-        latestPanConfig.onBegin?.({ x: 120 });
-        latestPanConfig.onFinalize?.({ canceled: false });
+        latestPanConfig.onActivate?.({ x: 120 });
+        latestPanConfig.onDeactivate?.({ canceled: false });
     });
     expect(scrubber().props.accessibilityValue.now).toBe(120);
     act(() => jest.advanceTimersByTime(1199));
@@ -132,13 +150,13 @@ it('position 追不上目标：超时后放弃乐观值、回到真实进度', a
 it('连续 seek：以最后一次为准重新计时', async () => {
     mountProgress();
     await act(async () => {
-        latestPanConfig.onBegin?.({ x: 120 });
-        latestPanConfig.onFinalize?.({ canceled: false });
+        latestPanConfig.onActivate?.({ x: 120 });
+        latestPanConfig.onDeactivate?.({ canceled: false });
     });
     act(() => jest.advanceTimersByTime(1000));
     await act(async () => {
-        latestPanConfig.onBegin?.({ x: 150 });
-        latestPanConfig.onFinalize?.({ canceled: false });
+        latestPanConfig.onActivate?.({ x: 150 });
+        latestPanConfig.onDeactivate?.({ canceled: false });
     });
     act(() => jest.advanceTimersByTime(1000));
     expect(scrubber().props.accessibilityValue.now).toBe(150);
@@ -151,9 +169,9 @@ it('duration 为 0 或手势取消时不提交 seekTo 且游标自动复位', as
     mockProgress.position = 0;
     mountProgress();
     await act(async () => {
-        latestPanConfig.onBegin?.({ x: 140 });
+        latestPanConfig.onActivate?.({ x: 140 });
         latestPanConfig.onUpdate?.({ x: 160 });
-        latestPanConfig.onFinalize?.({ canceled: false });
+        latestPanConfig.onDeactivate?.({ canceled: false });
     });
     expect(mockSeekTo).not.toHaveBeenCalled();
     expect(scrubber().props.accessibilityValue.now).toBe(0);
@@ -164,8 +182,8 @@ it('duration 为 0 或手势取消时不提交 seekTo 且游标自动复位', as
     mockProgress.position = 10;
     mountProgress();
     await act(async () => {
-        latestPanConfig.onBegin?.({ x: 120 });
-        latestPanConfig.onFinalize?.({ canceled: true });
+        latestPanConfig.onActivate?.({ x: 120 });
+        latestPanConfig.onDeactivate?.({ canceled: true });
     });
     expect(mockSeekTo).not.toHaveBeenCalled();
     expect(scrubber().props.accessibilityValue.now).toBe(10);

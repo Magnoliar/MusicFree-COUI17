@@ -1,15 +1,32 @@
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import {
+  cp,
+  copyFile,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from 'esbuild';
 
-const rootDir = fileURLToPath(new URL('..', import.meta.url));
-process.chdir(rootDir);
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const stageDir = await mkdtemp(path.join(os.tmpdir(), 'musicfree-disc-stage-'));
+const stageSrcDir = path.join(stageDir, 'src');
+const stageThreeDir = path.join(stageDir, 'node_modules', 'three');
+await cp(path.join(rootDir, 'src'), stageSrcDir, { recursive: true });
+await cp(path.join(rootDir, 'node_modules', 'three'), stageThreeDir, {
+  recursive: true,
+});
 
 // 构建无状态轻量化 3D 浏览舞台：不再把 376 KB GLB 经 Base64 内联进 HTML，改为同目录独立二进制资产直读
 const result = await build({
-  entryPoints: ['src/main.js'],
+  absWorkingDir: stageDir,
+  entryPoints: [path.join(stageSrcDir, 'main.js')],
   bundle: true,
   minify: true,
   write: false,
@@ -18,9 +35,11 @@ const result = await build({
   legalComments: 'none',
 });
 
+await rm(stageDir, { recursive: true, force: true });
+
 const [template, css] = await Promise.all([
-  readFile('src/index.html', 'utf8'),
-  readFile('src/style.css', 'utf8'),
+  readFile(path.join(rootDir, 'src', 'index.html'), 'utf8'),
+  readFile(path.join(rootDir, 'src', 'style.css'), 'utf8'),
 ]);
 
 const html = template

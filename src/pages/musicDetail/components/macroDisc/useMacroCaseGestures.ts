@@ -101,118 +101,145 @@ export function useMacroCaseGestures({
     const lyricNativeGesture = useNativeGesture();
 
     // 2. 双宽轨道水平平推（activeOffsetX=[-14,14], failOffsetY=[-12,12], 左右 24dp 系统侧滑返回保护）
-    const trackPanGesture = usePanGesture({
-        enabled: !isMetallic,
-        activeOffsetX: [-PAN_ACTIVE_OFFSET_X, PAN_ACTIVE_OFFSET_X],
-        failOffsetY: [-PAN_FAIL_OFFSET_Y, PAN_FAIL_OFFSET_Y],
-        hitSlop: {
-            left: -EDGE_BACK_GUARD_DP,
-            right: -EDGE_BACK_GUARD_DP,
-        },
-        simultaneousWith: lyricNativeGesture,
-        onBegin: e => {
-            'worklet';
-            panBlockedByEdge.value = isInEdgeBackGuard(
-                e.absoluteX,
-                viewportWShared.value,
-                EDGE_BACK_GUARD_DP,
-            );
-            panStartX.value = translateX.value;
-        },
-        onUpdate: e => {
-            'worklet';
-            if (panBlockedByEdge.value || isMetallicShared.value) {
-                return;
-            }
-            translateX.value = clampTrackTranslateX(
-                panStartX.value + e.translationX,
-                {
-                    anchorATranslateX: anchorAShared.value,
-                    anchorBTranslateX: anchorBShared.value,
+    const trackPanGesture = usePanGesture(
+        useMemo(
+            () => ({
+                enabled: !isMetallic,
+                activeOffsetX: [-PAN_ACTIVE_OFFSET_X, PAN_ACTIVE_OFFSET_X],
+                failOffsetY: [-PAN_FAIL_OFFSET_Y, PAN_FAIL_OFFSET_Y],
+                hitSlop: {
+                    left: -EDGE_BACK_GUARD_DP,
+                    right: -EDGE_BACK_GUARD_DP,
                 },
-            );
-        },
-        onDeactivate: e => {
-            'worklet';
-            if (panBlockedByEdge.value || isMetallicShared.value) {
-                return;
-            }
-            if (e.canceled) {
-                const restX =
-                    currentBaseAnchorShared.value === 'lyrics'
-                        ? anchorAShared.value
-                        : anchorBShared.value;
-                translateX.value = withSpring(restX, TRACK_SPRING);
-                return;
-            }
-            const snapped = resolveTrackSnapAnchor(
-                currentBaseAnchorShared.value,
-                translateX.value,
-                e.velocityX,
-                {
-                    anchorATranslateX: anchorAShared.value,
-                    anchorBTranslateX: anchorBShared.value,
+                simultaneousWith: lyricNativeGesture,
+                onBegin: e => {
+                    'worklet';
+                    panBlockedByEdge.value = isInEdgeBackGuard(
+                        e.x,
+                        viewportWShared.value,
+                        EDGE_BACK_GUARD_DP,
+                    );
+                    panStartX.value = translateX.value;
                 },
-            );
-            const targetX =
-                snapped === 'lyrics'
-                    ? anchorAShared.value
-                    : anchorBShared.value;
-            translateX.value = withSpring(targetX, TRACK_SPRING);
-            if (snapped !== currentBaseAnchorShared.value) {
-                scheduleOnRN(triggerHaptic, 'tick');
-                scheduleOnRN(commitAnchor, snapped, true);
-            }
-        },
-    });
+                onUpdate: e => {
+                    'worklet';
+                    if (panBlockedByEdge.value || isMetallicShared.value) {
+                        return;
+                    }
+                    translateX.value = clampTrackTranslateX(
+                        panStartX.value + e.translationX,
+                        {
+                            anchorATranslateX: anchorAShared.value,
+                            anchorBTranslateX: anchorBShared.value,
+                        },
+                    );
+                },
+                onDeactivate: e => {
+                    'worklet';
+                    if (panBlockedByEdge.value || isMetallicShared.value) {
+                        return;
+                    }
+                    if (e.canceled) {
+                        const restX =
+                            currentBaseAnchorShared.value === 'lyrics'
+                                ? anchorAShared.value
+                                : anchorBShared.value;
+                        translateX.value = withSpring(restX, TRACK_SPRING);
+                        return;
+                    }
+                    const snapped = resolveTrackSnapAnchor(
+                        currentBaseAnchorShared.value,
+                        translateX.value,
+                        e.velocityX,
+                        {
+                            anchorATranslateX: anchorAShared.value,
+                            anchorBTranslateX: anchorBShared.value,
+                        },
+                    );
+                    const targetX =
+                        snapped === 'lyrics'
+                            ? anchorAShared.value
+                            : anchorBShared.value;
+                    translateX.value = withSpring(targetX, TRACK_SPRING);
+                    if (snapped !== currentBaseAnchorShared.value) {
+                        scheduleOnRN(triggerHaptic, 'tick');
+                        scheduleOnRN(commitAnchor, snapped, true);
+                    }
+                },
+            }),
+            [
+                anchorAShared,
+                anchorBShared,
+                commitAnchor,
+                currentBaseAnchorShared,
+                isMetallic,
+                isMetallicShared,
+                lyricNativeGesture,
+                panBlockedByEdge,
+                panStartX,
+                translateX,
+                viewportWShared,
+            ],
+        ),
+    );
 
     // 3. 右盘面长按 >200ms 拖动 3D 微倾把玩（Anchor B）与金属态自由二维把玩（Anchor M）
     // minDistance 设 9999：确保在 200ms 长按触发前移动绝不提前激活（彻底避免抢走 Anchor B 滑回歌词的横滑）
     const discRadius = layout.discDiameter / 2;
-    const discTiltHoldPan = usePanGesture({
-        enabled: anchor === 'disc',
-        activateAfterLongPress: 200,
-        minDistance: 9999,
-        onActivate: () => {
-            'worklet';
-            scheduleOnRN(triggerHaptic, 'tick');
-        },
-        onUpdate: e => {
-            'worklet';
-            const { tiltX: tx, tiltY: ty } = computeClampedDiscTilt(
-                e.translationX,
-                e.translationY,
-                discRadius,
-            );
-            tiltX.value = tx;
-            tiltY.value = ty;
-        },
-        onFinalize: () => {
-            'worklet';
-            tiltX.value = withSpring(0, TILT_SPRING);
-            tiltY.value = withSpring(0, TILT_SPRING);
-        },
-    });
+    const discTiltHoldPan = usePanGesture(
+        useMemo(
+            () => ({
+                enabled: anchor === 'disc',
+                activateAfterLongPress: 200,
+                minDistance: 9999,
+                onActivate: () => {
+                    'worklet';
+                    scheduleOnRN(triggerHaptic, 'tick');
+                },
+                onUpdate: e => {
+                    'worklet';
+                    const { tiltX: tx, tiltY: ty } = computeClampedDiscTilt(
+                        e.translationX,
+                        e.translationY,
+                        discRadius,
+                    );
+                    tiltX.value = tx;
+                    tiltY.value = ty;
+                },
+                onFinalize: () => {
+                    'worklet';
+                    tiltX.value = withSpring(0, TILT_SPRING);
+                    tiltY.value = withSpring(0, TILT_SPRING);
+                },
+            }),
+            [anchor, discRadius, tiltX, tiltY],
+        ),
+    );
 
-    const metallicTiltPan = usePanGesture({
-        enabled: isMetallic,
-        minDistance: 4,
-        onUpdate: e => {
-            'worklet';
-            const { tiltX: tx, tiltY: ty } = computeClampedDiscTilt(
-                e.translationX,
-                e.translationY,
-                discRadius,
-            );
-            tiltX.value = tx;
-            tiltY.value = ty;
-        },
-        onFinalize: () => {
-            'worklet';
-            tiltX.value = withSpring(0, TILT_SPRING);
-            tiltY.value = withSpring(0, TILT_SPRING);
-        },
-    });
+    const metallicTiltPan = usePanGesture(
+        useMemo(
+            () => ({
+                enabled: isMetallic,
+                minDistance: 4,
+                onUpdate: e => {
+                    'worklet';
+                    const { tiltX: tx, tiltY: ty } = computeClampedDiscTilt(
+                        e.translationX,
+                        e.translationY,
+                        discRadius,
+                    );
+                    tiltX.value = tx;
+                    tiltY.value = ty;
+                },
+                onFinalize: () => {
+                    'worklet';
+                    tiltX.value = withSpring(0, TILT_SPRING);
+                    tiltY.value = withSpring(0, TILT_SPRING);
+                },
+            }),
+            [discRadius, isMetallic, tiltX, tiltY],
+        ),
+    );
 
     // 4. 右盘面点击：Anchor A 点露出盘弧滑至 Anchor B；Anchor B/M 自控双击（<280ms, <24px）3D 翻面
     const lastDiscTapRef = useRef<TapSample | null>(null);
@@ -250,15 +277,20 @@ export function useMacroCaseGestures({
         [anchor, discBounds, onAnchorChange],
     );
 
-    const discTapGesture = useTapGesture({
-        maxDistance: 18,
-        onDeactivate: e => {
-            'worklet';
-            if (!e.canceled) {
-                scheduleOnRN(handleDiscZoneTap, e.x, e.y);
-            }
-        },
-    });
+    const discTapGesture = useTapGesture(
+        useMemo(
+            () => ({
+                maxDistance: 18,
+                onDeactivate: e => {
+                    'worklet';
+                    if (!e.canceled) {
+                        scheduleOnRN(handleDiscZoneTap, e.x, e.y);
+                    }
+                },
+            }),
+            [handleDiscZoneTap],
+        ),
+    );
 
     const discComposedGesture = useSimultaneousGestures(
         discTapGesture,

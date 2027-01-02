@@ -42,18 +42,18 @@ jest.mock('./sourceResolver', () => ({
     SourceResolver: class {},
 }));
 
-let capturedHooks:
+let mockCapturedHooks:
     | {
           onCurrentChange: (item: MusicItem | null) => void;
       }
     | undefined;
 
 const mockSlotPlay = jest.fn(async (item: MusicItem) => {
-    capturedHooks?.onCurrentChange(item);
+    mockCapturedHooks?.onCurrentChange(item);
 });
 const mockSlotRefreshNext = jest.fn(async () => undefined);
 const mockSlotReset = jest.fn(async () => {
-    capturedHooks?.onCurrentChange(null);
+    mockCapturedHooks?.onCurrentChange(null);
 });
 
 jest.mock('./slots', () => ({
@@ -61,14 +61,16 @@ jest.mock('./slots', () => ({
         constructor(deps: {
             hooks: { onCurrentChange: (item: MusicItem | null) => void };
         }) {
-            capturedHooks = deps.hooks;
+            mockCapturedHooks = deps.hooks;
         }
         setup = jest.fn(async () => undefined);
         play = (item: MusicItem) => mockSlotPlay(item);
         refreshNext = () => mockSlotRefreshNext();
         reset = () => mockSlotReset();
         setRate = jest.fn(async () => undefined);
-        load = jest.fn(async () => undefined);
+        load = jest.fn(async (item: MusicItem) => {
+            mockCapturedHooks?.onCurrentChange(item);
+        });
         seekTo = jest.fn(async () => undefined);
         resume = jest.fn(async () => undefined);
         pause = jest.fn(async () => undefined);
@@ -139,7 +141,7 @@ function ids(items: readonly MusicItem[]): string[] {
 
 beforeEach(() => {
     jest.clearAllMocks();
-    capturedHooks = undefined;
+    mockCapturedHooks = undefined;
     atomStore.set(upNextCountAtom, 0);
 });
 
@@ -219,20 +221,20 @@ describe('Player Priority Up Next 队列语义', () => {
         expect(p.getUpNextCount()).toBe(2);
 
         // 播放自然前移进入优先待播区：自动递减
-        capturedHooks?.onCurrentChange(song('x'));
+        mockCapturedHooks?.onCurrentChange(song('x'));
         expect(p.getUpNextCount()).toBe(1);
-        capturedHooks?.onCurrentChange(song('y'));
+        mockCapturedHooks?.onCurrentChange(song('y'));
         expect(p.getUpNextCount()).toBe(0);
-        capturedHooks?.onCurrentChange(song('c'));
+        mockCapturedHooks?.onCurrentChange(song('c'));
         expect(p.getUpNextCount()).toBe(0);
     });
 
-    it('空队列时 enqueueUpNext 安全写入曲目而不报错也不强行自动开播', async () => {
+    it('空队列时 enqueueUpNext 加载首首曲目为暂停当前曲', async () => {
         const p = makePlayer();
         await p.enqueueUpNext(song('x'));
 
         expect(ids(p.getQueue())).toEqual(['x']);
-        expect(p.getCurrentMusic()).toBeNull();
+        expect(p.getCurrentMusic()?.id).toBe('x');
         expect(p.getUpNextCount()).toBe(0);
         expect(mockSlotPlay).not.toHaveBeenCalled();
     });
@@ -367,7 +369,7 @@ describe('Player Priority Up Next 队列语义', () => {
 
         // 单曲循环同曲重放不消耗优先区
         act(() => {
-            capturedHooks?.onCurrentChange(song('a'));
+            mockCapturedHooks?.onCurrentChange(song('a'));
         });
         expect(p.getUpNextCount()).toBe(1);
 
@@ -423,8 +425,8 @@ describe('Player Priority Up Next 队列语义', () => {
 
         mockSlotPlay.mockImplementationOnce(async (item: MusicItem) => {
             // 模拟切歌前先到达一次滞后的其他曲目 onCurrentChange，再到达本次目标曲
-            capturedHooks?.onCurrentChange(song('c'));
-            capturedHooks?.onCurrentChange(item);
+            mockCapturedHooks?.onCurrentChange(song('c'));
+            mockCapturedHooks?.onCurrentChange(item);
         });
 
         await p.insertAndPlayPreserveQueue(song('search-hit'));
@@ -436,7 +438,7 @@ describe('Player Priority Up Next 队列语义', () => {
         const p = makePlayer();
         await p.replaceQueueAndPlay(song('a'), [song('a'), song('b')]);
         // 模拟引擎上报一首不在队列内的外部曲目
-        capturedHooks?.onCurrentChange(song('foreign'));
+        mockCapturedHooks?.onCurrentChange(song('foreign'));
         expect(p.getCurrentIndex()).toBe(-1);
 
         await p.enqueueUpNext(song('x'));

@@ -34,7 +34,7 @@ jest.mock('@shopify/react-native-skia', () => ({
     Skia: {
         Data: { fromBase64: jest.fn(), fromBytes: jest.fn() },
         Image: { MakeImageFromEncoded: jest.fn() },
-        Surface: { MakeOffscreen: jest.fn() },
+        Surface: { Make: jest.fn() },
         Paint: jest.fn(),
         Color: (c: string) => c,
         XYWHRect: (x: number, y: number, w: number, h: number) => ({
@@ -157,7 +157,7 @@ function createSkiaHarness(options?: {
                 }) as unknown as DisposableSkiaRuntime['Image']['MakeImageFromEncoded'],
             },
             Surface: {
-                MakeOffscreen: jest.fn((w: number, h: number) => {
+                Make: jest.fn((w: number, h: number) => {
                     tracker.surfaceCreated += 1;
                     tracker.lastDrawnDstSide = w;
                     let surfaceDisposed = false;
@@ -191,7 +191,7 @@ function createSkiaHarness(options?: {
                             }
                         },
                     };
-                }) as unknown as DisposableSkiaRuntime['Surface']['MakeOffscreen'],
+                }) as unknown as DisposableSkiaRuntime['Surface']['Make'],
             },
             Paint: jest.fn(() => {
                 tracker.paintCreated += 1;

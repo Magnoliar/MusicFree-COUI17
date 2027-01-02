@@ -454,7 +454,12 @@ function createArtworkPipeline(renderer, onWake) {
                 return existing.texture;
             }
             const texture = renderSpineTexture(item, index, maxAniso);
-            renderer.initTexture(texture);
+            try {
+                renderer.initTexture(texture);
+            } catch {
+                texture.dispose();
+                return getPlaceholderCover(item.id, maxAniso);
+            }
             spineCache.set(spineKey, { texture, closeable: null });
             evictIfNeeded(spineCache, MAX_SPINE_TEXTURES, pinnedSpines);
             return texture;
@@ -503,7 +508,14 @@ function createArtworkPipeline(renderer, onWake) {
             texture.needsUpdate = true;
 
             // 在当前帧内显式完成单张纹理上传，避免多张扎堆在一次 render 中引发掉帧
-            renderer.initTexture(texture);
+            try {
+                renderer.initTexture(texture);
+            } catch {
+                texture.dispose();
+                decoded.closeable?.close?.();
+                failedUris.add(chosenUri);
+                return false;
+            }
             coverCache.set(chosenUri, {
                 texture,
                 closeable: decoded.closeable,

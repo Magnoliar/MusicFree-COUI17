@@ -76,12 +76,14 @@ const OutgoingDiscLayer = memo(function OutgoingDiscLayerBase({
     canvasSize,
     image,
     baseColor,
+    isMetallic,
     angle,
     swapProgress,
 }: {
     canvasSize: number;
     image: SkImage;
     baseColor: [number, number, number];
+    isMetallic: boolean;
     angle: SharedValue<number>;
     swapProgress: SharedValue<number>;
 }) {
@@ -96,7 +98,7 @@ const OutgoingDiscLayer = memo(function OutgoingDiscLayerBase({
         uAngle: angle.value,
         uTiltX: 0,
         uTiltY: 0,
-        uMetal: 0,
+        uMetal: isMetallic ? 1 : 0,
         uOpacity: 1,
         uHasArt: 1,
         uTrayVisible: 0,
@@ -493,6 +495,7 @@ export const MacroDiscCanvas = memo(function MacroDiscCanvasBase({
                     canvasSize={canvasSize}
                     image={outgoingImage}
                     baseColor={baseColor}
+                    isMetallic={isMetallic}
                     angle={spinAngle}
                     swapProgress={swapProgress}
                 />

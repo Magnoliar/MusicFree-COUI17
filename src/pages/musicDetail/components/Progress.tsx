@@ -14,7 +14,12 @@ import {
     View,
     type LayoutChangeEvent,
 } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import {
+    GestureDetector,
+    useExclusiveGestures,
+    usePanGesture,
+    useTapGesture,
+} from 'react-native-gesture-handler';
 import Animated, {
     useAnimatedStyle,
     useSharedValue,
@@ -216,52 +221,97 @@ export const Progress = memo(function ProgressBase({
         setPreview(null);
     }, []);
 
-    const panGesture = usePanGesture({
-        minDistance: 0,
-        onBegin: e => {
-            'worklet';
-            if (safeMaxShared.value <= 0) {
-                return;
-            }
-            isDraggingShared.value = true;
-            draggingShared.value = withSpring(1, SCRUB_SPRING);
-            const w = widthShared.value;
-            if (w > 0) {
-                const next = Math.min(1, Math.max(0, e.x / w));
-                ratioShared.value = next;
-                scheduleOnRN(handlePreviewRatio, next);
-            }
-        },
-        onUpdate: e => {
-            'worklet';
-            if (!isDraggingShared.value || safeMaxShared.value <= 0) {
-                return;
-            }
-            const w = widthShared.value;
-            if (w > 0) {
-                const next = Math.min(1, Math.max(0, e.x / w));
-                ratioShared.value = next;
-                scheduleOnRN(handlePreviewRatio, next);
-            }
-        },
-        onFinalize: e => {
-            'worklet';
-            const wasDragging = isDraggingShared.value;
-            isDraggingShared.value = false;
-            draggingShared.value = withSpring(0, SCRUB_SPRING);
-            if (!wasDragging || safeMaxShared.value <= 0) {
-                ratioShared.value = externalRatioShared.value;
-                return;
-            }
-            if (e.canceled) {
-                ratioShared.value = externalRatioShared.value;
-                scheduleOnRN(cancelScrubPreview);
-                return;
-            }
-            const finalRatio = ratioShared.value;
-            scheduleOnRN(commitSeekRatio, finalRatio);
-        },
-    });
+    const panGesture = usePanGesture(
+        useMemo<NonNullable<Parameters<typeof usePanGesture>[0]>>(
+            () => ({
+                minDistance: 8,
+                onActivate: e => {
+                    'worklet';
+                    if (safeMaxShared.value <= 0) {
+                        return;
+                    }
+                    isDraggingShared.value = true;
+                    draggingShared.value = withSpring(1, SCRUB_SPRING);
+                    const w = widthShared.value;
+                    if (w > 0) {
+                        const next = Math.min(1, Math.max(0, e.x / w));
+                        ratioShared.value = next;
+                        scheduleOnRN(handlePreviewRatio, next);
+                    }
+                },
+                onUpdate: e => {
+                    'worklet';
+                    if (!isDraggingShared.value || safeMaxShared.value <= 0) {
+                        return;
+                    }
+                    const w = widthShared.value;
+                    if (w > 0) {
+                        const next = Math.min(1, Math.max(0, e.x / w));
+                        ratioShared.value = next;
+                        scheduleOnRN(handlePreviewRatio, next);
+                    }
+                },
+                onDeactivate: e => {
+                    'worklet';
+                    const wasDragging = isDraggingShared.value;
+                    isDraggingShared.value = false;
+                    draggingShared.value = withSpring(0, SCRUB_SPRING);
+                    if (!wasDragging || safeMaxShared.value <= 0) {
+                        ratioShared.value = externalRatioShared.value;
+                        return;
+                    }
+                    if (e.canceled) {
+                        ratioShared.value = externalRatioShared.value;
+                        scheduleOnRN(cancelScrubPreview);
+                        return;
+                    }
+                    scheduleOnRN(commitSeekRatio, ratioShared.value);
+                },
+                onFinalize: e => {
+                    'worklet';
+                    if (e.canceled && isDraggingShared.value) {
+                        isDraggingShared.value = false;
+                        ratioShared.value = externalRatioShared.value;
+                        scheduleOnRN(cancelScrubPreview);
+                    }
+                },
+            }),
+            [
+                cancelScrubPreview,
+                commitSeekRatio,
+                externalRatioShared,
+                draggingShared,
+                handlePreviewRatio,
+                isDraggingShared,
+                ratioShared,
+                safeMaxShared,
+                widthShared,
+            ],
+        ),
+    );
+
+    const tapGesture = useTapGesture(
+        useMemo<NonNullable<Parameters<typeof useTapGesture>[0]>>(
+            () => ({
+                maxDistance: 8,
+                onActivate: e => {
+                    'worklet';
+                    if (safeMaxShared.value <= 0 || widthShared.value <= 0) {
+                        return;
+                    }
+                    const next = Math.min(
+                        1,
+                        Math.max(0, e.x / widthShared.value),
+                    );
+                    ratioShared.value = next;
+                    scheduleOnRN(commitSeekRatio, next);
+                },
+            }),
+            [commitSeekRatio, ratioShared, safeMaxShared, widthShared],
+        ),
+    );
+
+    const scrubGesture = useExclusiveGestures(panGesture, tapGesture);
 
     const handleLayout = useCallback(
         (e: LayoutChangeEvent) => {
@@ -312,7 +362,7 @@ export const Progress = memo(function ProgressBase({
 
     return (
         <View style={styles.root}>
-            <GestureDetector gesture={panGesture}>
+            <GestureDetector gesture={scrubGesture}>
                 <View
                     testID="macro-progress-scrubber"
                     onLayout={handleLayout}

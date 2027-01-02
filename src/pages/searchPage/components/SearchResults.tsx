@@ -52,6 +52,7 @@ export const SearchResults = memo(function SearchResultsView({
     } = useSearchResults(source, type, query);
 
     const itemsRef = useRef(items);
+    const playLockRef = useRef(0);
     useLayoutEffect(() => {
         itemsRef.current = items;
     }, [items]);
@@ -59,6 +60,11 @@ export const SearchResults = memo(function SearchResultsView({
     // 搜索点播默认插播当前曲并保留既有队列；当用户显式开启「替换队列」时尊重设置，统一跳转播放页
     const handlePlay = useCallback(
         (item: MusicItem) => {
+            const now = Date.now();
+            if (now < playLockRef.current) {
+                return;
+            }
+            playLockRef.current = now + 350;
             const clickBehavior = config.get('basic.clickMusicInSearch');
             if (clickBehavior === 'playMusicAndReplace') {
                 player

@@ -135,6 +135,7 @@ export const MacroThumbDeck = memo(function MacroThumbDeckBase({
             <Progress
                 key={trackKey}
                 trackSeed={trackKey}
+                compact={compact}
                 qualityBadgeLabel={qualityRouteBadge}
                 onQualityBadgePress={onPressQualityBadge}
             />

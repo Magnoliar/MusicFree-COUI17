@@ -230,10 +230,15 @@ export function setDiscoverScenario(key: DiscoverScenarioKey): void {
 export function setDiscoverItems(items: readonly BrowseEntity[]): void {
     const prev = atomStore.get(discoverBrowseAtom);
     const nextItems = [...items];
+    const undoDislike =
+        prev.undoDislike && prev.undoDislike.expiresAt > Date.now()
+            ? prev.undoDislike
+            : null;
     atomStore.set(discoverBrowseAtom, {
         ...prev,
         items: nextItems,
         focusedIndex: clampIndex(prev.focusedIndex, nextItems.length),
+        undoDislike,
     });
 }
 

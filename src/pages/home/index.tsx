@@ -108,6 +108,7 @@ export default function HomeScreen() {
     const [customizeOpen, setCustomizeOpen] = useState(false);
     const fetchSeqRef = useRef(0);
     const albumJumpingRef = useRef(false);
+    const discoverPlayLockRef = useRef(0);
     const mountedRef = useRef(true);
     // 延迟提交不感兴趣反馈：3 秒窗口内点「撤销」可直接取消，绝不提前写入服务端拉黑
     const pendingDislikeRef = useRef<{
@@ -205,6 +206,11 @@ export default function HomeScreen() {
     // 点播推荐单曲：以今日推荐作上下文并无损保留优先待播区，立即展开统一播放页
     const playDiscoverTrack = useCallback(
         async (entity: BrowseTrackEntity) => {
+            const now = Date.now();
+            if (now < discoverPlayLockRef.current) {
+                return;
+            }
+            discoverPlayLockRef.current = now + 350;
             triggerHaptic('click');
             const tracks = getDiscoverBrowse()
                 .items.filter(
@@ -470,50 +476,53 @@ export default function HomeScreen() {
             )}
 
             <View style={styles.stageContainer}>
+                <DiscBrowseStage
+                    items={stageItems}
+                    layoutMode={activeLayoutMode}
+                    focusedIndex={activeFocusedIndex}
+                    playingMediaKey={playingMediaKey}
+                    isDark={isDark}
+                    paused={stagePaused || Boolean(fallbackVariant)}
+                    onFocusChange={handleStageFocusChange}
+                    onOpenItem={handleStageOpenItem}
+                    onDislikeItem={
+                        activeSpace === 'discover'
+                            ? handleStageDislikeItem
+                            : undefined
+                    }
+                    onRefresh={
+                        activeSpace === 'discover'
+                            ? handleStageRefresh
+                            : undefined
+                    }
+                />
                 {fallbackVariant ? (
-                    <HomeStageFallback
-                        variant={fallbackVariant}
-                        errorMessage={discoverEmptyMessage}
-                        libraryKind={library.kind}
-                        isDark={isDark}
-                        onRetry={() => {
-                            loadDiscoverScenario(
-                                discover.scenarioKey,
-                                true,
-                            ).catch(() => {});
-                        }}
-                        onOpenLocalMusic={() =>
-                            navigation.navigate(
-                                Platform.OS === 'android'
-                                    ? 'LocalMusic'
-                                    : 'DownloadManager',
-                            )
-                        }
-                        onSwitchToPlaylists={() => setLibraryKind('playlist')}
-                        onOpenCreate={openCreateOrImport}
-                    />
-                ) : (
-                    <DiscBrowseStage
-                        items={stageItems}
-                        layoutMode={activeLayoutMode}
-                        focusedIndex={activeFocusedIndex}
-                        playingMediaKey={playingMediaKey}
-                        isDark={isDark}
-                        paused={stagePaused}
-                        onFocusChange={handleStageFocusChange}
-                        onOpenItem={handleStageOpenItem}
-                        onDislikeItem={
-                            activeSpace === 'discover'
-                                ? handleStageDislikeItem
-                                : undefined
-                        }
-                        onRefresh={
-                            activeSpace === 'discover'
-                                ? handleStageRefresh
-                                : undefined
-                        }
-                    />
-                )}
+                    <View style={styles.stageFallbackOverlay}>
+                        <HomeStageFallback
+                            variant={fallbackVariant}
+                            errorMessage={discoverEmptyMessage}
+                            libraryKind={library.kind}
+                            isDark={isDark}
+                            onRetry={() => {
+                                loadDiscoverScenario(
+                                    discover.scenarioKey,
+                                    true,
+                                ).catch(() => {});
+                            }}
+                            onOpenLocalMusic={() =>
+                                navigation.navigate(
+                                    Platform.OS === 'android'
+                                        ? 'LocalMusic'
+                                        : 'DownloadManager',
+                                )
+                            }
+                            onSwitchToPlaylists={() =>
+                                setLibraryKind('playlist')
+                            }
+                            onOpenCreate={openCreateOrImport}
+                        />
+                    </View>
+                ) : null}
             </View>
 
             <FocusedPreviewFooter
@@ -576,5 +585,9 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
     root: { flex: 1 },
-    stageContainer: { flex: 1, minHeight: 0 },
+    stageContainer: { flex: 1, minHeight: 0, position: 'relative' },
+    stageFallbackOverlay: {
+        ...StyleSheet.absoluteFill,
+        zIndex: 2,
+    },
 });

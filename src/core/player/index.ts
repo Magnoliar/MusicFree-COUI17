@@ -405,11 +405,11 @@ export class Player implements IPlayer {
         await this.setup();
         const current = this.#currentMusic;
         if (!current) {
-            // 队列为空或当前未播歌时：安全入队，不打断状态也不强行自动开播
+            // 没有当前曲时把首曲装入暂停槽，让 MusicBar 立即出现；后续加歌继续排到队尾
             this.#queue.append([track]);
             this.#setUpNextCount(0);
             this.#commitQueue();
-            await this.#slots.refreshNext();
+            await this.#slots.load(this.#queue.at(0) ?? track);
             return;
         }
         // 目标正是当前播放曲目：不摘除当前曲，保持播放与优先区稳定
@@ -447,41 +447,52 @@ export class Player implements IPlayer {
 
     async insertAndPlayPreserveQueue(track: MusicItem): Promise<void> {
         await this.setup();
+        const current = this.#currentMusic;
+        const curIdx = current ? this.#queue.indexOf(current) : -1;
         const existingIdx = this.#queue.indexOf(track);
-        if (existingIdx >= 0) {
-            // 已在队列中：直接跳播该曲，不破坏既有待播队列
-            const canonical = this.#queue.at(existingIdx) ?? track;
+        if (!current || curIdx < 0) {
+            const canonical =
+                existingIdx >= 0 ? this.#queue.at(existingIdx) ?? track : track;
+            if (existingIdx < 0) {
+                this.#queue.append([track]);
+                this.#setUpNextCount(0);
+                this.#commitQueue();
+            }
             await this.#slots.play(canonical);
             return;
         }
-        const current = this.#currentMusic;
-        const curIdx = current ? this.#queue.indexOf(current) : -1;
-        if (current && curIdx >= 0) {
-            const preservedUpNext = this.#upNextCount;
-            this.#queue.insertAt(curIdx + 1, [track], {
+        if (isSameMediaRef(current, track)) {
+            return;
+        }
+
+        const preservedUpNext = this.#upNextCount;
+        const wasInPriority =
+            existingIdx > curIdx && existingIdx <= curIdx + preservedUpNext;
+        const canonical =
+            existingIdx >= 0 ? this.#queue.at(existingIdx) ?? track : track;
+        if (existingIdx < 0) {
+            this.#queue.insertAt(curIdx + 1, [canonical], {
                 syncOriginalOrder: this.#repeatMode !== RepeatMode.Shuffle,
             });
             this.#commitQueue();
-            // 插播曲位于原优先待播区正前方，播放后原先排队的优先曲目继续紧随其后
-            const override = {
-                mediaKey: mediaKey(track),
-                count: preservedUpNext,
-            };
-            this.#pendingUpNextOverride = override;
-            try {
-                await this.#slots.play(track);
-            } finally {
-                if (this.#pendingUpNextOverride === override) {
-                    this.#pendingUpNextOverride = null;
-                }
-            }
-            return;
         }
-        // 空队列或无当前曲：追加后直接开播
-        this.#queue.append([track]);
-        this.#setUpNextCount(0);
-        this.#commitQueue();
-        await this.#slots.play(track);
+
+        // 目标若原本在优先待播区，起播会消费它；否则它只是插到优先区前面，原优先曲目数量不变
+        const override = {
+            mediaKey: mediaKey(canonical),
+            count: wasInPriority
+                ? Math.max(0, preservedUpNext + curIdx - existingIdx)
+                : preservedUpNext,
+        };
+        this.#pendingUpNextOverride = override;
+        try {
+            await this.#slots.play(canonical);
+        } finally {
+            if (this.#pendingUpNextOverride === override) {
+                this.#pendingUpNextOverride = null;
+            }
+        }
+        return;
     }
 
     async moveInQueue(fromIndex: number, toIndex: number): Promise<void> {

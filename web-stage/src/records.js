@@ -1,11 +1,11 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 
 import { createScratches } from './artwork.js';
-import { discMaterial } from './optics.js';
+import { createSlotAllocator } from './recordSlot.js';
 
 const POOL_SIZE = 11;
 
-/** 仅执行一次：拆分 CaseLid 透明大面与注塑边框材质组，所有池化唱片零拷贝复用 */
+/** 浠呮墽琛屼竴娆★細鎷嗗垎 CaseLid 閫忔槑澶ч潰涓庢敞濉戣竟妗嗘潗璐ㄧ粍锛屾墍鏈夋睜鍖栧敱鐗囬浂鎷疯礉澶嶇敤 */
 function buildSharedCaseGeometries(template) {
     let sharedLidGeometry = null;
     let sharedLidEdgeGeometry = null;
@@ -47,11 +47,9 @@ function makeSpineKey(item, index) {
 }
 
 /**
- * 3D 唱片对象池工厂：
- * 1. 全局仅构建 1 份 CaseLid 拆分几何体与 1 份 EdgesGeometry，显存零倍增；
- * 2. 最多维持 13 个常驻 3D 槽位，在今日推荐与曲库/场景切换间纯复用、零销毁重建；
- * 3. 近景（|d| <= 1.2）使用物理清漆 + 三灯衍射光盘，远景（|d| > 1.2）自动降级为轻量 Standard 材质。
- */
+ * 3D 鍞辩墖瀵硅薄姹犲伐鍘傦細
+ * 1. 鍏ㄥ眬浠呮瀯寤?1 浠?CaseLid 鎷嗗垎鍑犱綍浣撲笌 1 浠?EdgesGeometry锛屾樉瀛橀浂鍊嶅锛? * 2. 鏈€澶氱淮鎸?13 涓父椹?3D 妲戒綅锛屽湪浠婃棩鎺ㄨ崘涓庢洸搴?鍦烘櫙鍒囨崲闂寸函澶嶇敤銆侀浂閿€姣侀噸寤猴紱
+ * 3. 杩戞櫙锛坾d| <= 1.2锛変娇鐢ㄧ墿鐞嗘竻婕?+ 涓夌伅琛嶅皠鍏夌洏锛岃繙鏅紙|d| > 1.2锛夎嚜鍔ㄩ檷绾т负杞婚噺 Standard 鏉愯川銆? */
 function createRecordPool(template, scene, renderer, artworkPipeline) {
     const { sharedLidGeometry, sharedLidEdgeGeometry } =
         buildSharedCaseGeometries(template);
@@ -61,7 +59,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
         renderer.capabilities.getMaxAnisotropy(),
     );
 
-    // 焦点及近邻唱片使用的全物理透明亚克力材质
+    // 鐒︾偣鍙婅繎閭诲敱鐗囦娇鐢ㄧ殑鍏ㄧ墿鐞嗛€忔槑浜氬厠鍔涙潗璐?
     const plasticHero = new THREE.MeshPhysicalMaterial({
         color: '#B4C4CC',
         metalness: 0.05,
@@ -103,7 +101,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
         side: THREE.FrontSide,
     });
 
-    // 背景唱片（|d| > 1.2）使用的无清漆、无凹凸轻量材质，大幅降低片元着色器负载
+    // 鑳屾櫙鍞辩墖锛坾d| > 1.2锛変娇鐢ㄧ殑鏃犳竻婕嗐€佹棤鍑瑰嚫杞婚噺鏉愯川锛屽ぇ骞呴檷浣庣墖鍏冪潃鑹插櫒璐熻浇
     const plasticLite = new THREE.MeshStandardMaterial({
         color: '#B4C4CC',
         metalness: 0.04,
@@ -143,149 +141,22 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
     const slots = [];
     let isLightTheme = false;
 
-    function allocateSlot() {
-        const root = new THREE.Group();
-        root.visible = false;
-        const model = template.clone(true);
-        model.scale.setScalar(10.5);
-        root.add(model);
-
-        const placeholder = artworkPipeline.getPlaceholder('init');
-        const heroDiscMaterial = discMaterial(placeholder, isLightTheme);
-        const liteDiscMaterial = new THREE.MeshStandardMaterial({
-            map: placeholder,
-            roughness: 0.28,
-            metalness: 0.12,
-            side: THREE.DoubleSide,
-        });
-        const spineMaterial = new THREE.MeshStandardMaterial({
-            color: '#E0DFD5',
-            roughness: 0.82,
-            side: THREE.DoubleSide,
-        });
-
-        const parts = {};
-        model.traverse(obj => {
-            parts[obj.name] = obj;
-            if (!obj.isMesh) return;
-            if (obj.name === 'CaseLid') {
-                if (sharedLidGeometry) obj.geometry = sharedLidGeometry;
-                obj.material = lidMaterialsLite;
-            } else if (obj.name === 'SpineInsert') {
-                obj.material = spineMaterial;
-                obj.visible = true;
-            } else if (obj.name === 'FrontBooklet') {
-                obj.material = hubMat;
-                obj.visible = false;
-            } else if (obj.name === 'DiscMesh') {
-                obj.material = liteDiscMaterial;
-            } else if (obj.name === 'DiscInnerRing') {
-                obj.material = innerLite;
-            } else if (obj.name === 'CenterHub') {
-                obj.material = hubMat;
-            } else {
-                obj.material = rimLite;
-            }
-        });
-
-        const disc = new THREE.Group();
-        disc.name = 'DiscAssembly';
-        disc.position.set(0.006, 0, -0.0003);
-        model.add(disc);
-        for (const name of ['DiscMesh', 'DiscInnerRing']) {
-            const mesh = parts[name];
-            if (mesh) {
-                mesh.position.set(-0.006, 0, 0.0003);
-                disc.add(mesh);
-            }
-        }
-
-        const edgeMaterial = new THREE.LineBasicMaterial({
-            color: isLightTheme ? '#828B91' : '#A6B5BA',
-            transparent: true,
-            opacity: 0.16,
-            depthWrite: false,
-        });
-        const edgeLine =
-            sharedLidEdgeGeometry && parts.CaseLid
-                ? new THREE.LineSegments(sharedLidEdgeGeometry, edgeMaterial)
-                : null;
-        if (edgeLine && parts.CaseLid) {
-            parts.CaseLid.add(edgeLine);
-        }
-
-        scene.add(root);
-
-        const slot = {
-            root,
-            model,
-            parts,
-            disc,
-            heroDiscMaterial,
-            liteDiscMaterial,
-            spineMaterial,
-            edgeMaterial,
-            isHero: false,
-            itemIndex: -1,
-            boundId: '',
-            boundArtworkUri: '',
-            boundSpineKey: '',
-            needsSpineRender: false,
-            isPlaying: false,
-            velocity: new THREE.Vector3(),
-            settled: true,
-            needsSnap: true,
-            liftOffset: 0,
-            setTier(wantHero) {
-                if (slot.isHero === wantHero) return;
-                slot.isHero = wantHero;
-                if (parts.CaseLid) {
-                    parts.CaseLid.material = wantHero
-                        ? lidMaterialsHero
-                        : lidMaterialsLite;
-                }
-                if (parts.CaseTray) {
-                    parts.CaseTray.material = wantHero ? rimHero : rimLite;
-                }
-                if (parts.DiscInnerRing) {
-                    parts.DiscInnerRing.material = wantHero
-                        ? innerHero
-                        : innerLite;
-                }
-                if (parts.DiscMesh) {
-                    parts.DiscMesh.material = wantHero
-                        ? heroDiscMaterial
-                        : liteDiscMaterial;
-                }
-            },
-            applyCover(texture) {
-                if (heroDiscMaterial.uniforms.uArt.value !== texture) {
-                    heroDiscMaterial.uniforms.uArt.value = texture;
-                    heroDiscMaterial.uniformsNeedUpdate = true;
-                }
-                if (liteDiscMaterial.map !== texture) {
-                    liteDiscMaterial.map = texture;
-                    liteDiscMaterial.needsUpdate = true;
-                }
-            },
-            applySpine(texture) {
-                if (spineMaterial.map !== texture) {
-                    spineMaterial.map = texture;
-                    spineMaterial.color.set('#FFFFFF');
-                    spineMaterial.needsUpdate = true;
-                }
-            },
-            clearSpineMap() {
-                if (spineMaterial.map !== null) {
-                    spineMaterial.map = null;
-                    spineMaterial.color.set('#E0DFD5');
-                    spineMaterial.needsUpdate = true;
-                }
-            },
-        };
-        slots.push(slot);
-        return slot;
-    }
+    const allocateSlot = createSlotAllocator({
+        template,
+        scene,
+        sharedLidGeometry,
+        sharedLidEdgeGeometry,
+        artworkPipeline,
+        getIsLightTheme: () => isLightTheme,
+        lidMaterialsHero,
+        lidMaterialsLite,
+        hubMat,
+        rimHero,
+        rimLite,
+        innerHero,
+        innerLite,
+        slots,
+    });
 
     function ensurePoolCount(needed) {
         const cap = Math.min(POOL_SIZE, needed);
@@ -319,9 +190,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
     }
 
     /**
-     * 将对象池中的 3D 槽位绑定至当前滚动位置周围的可视窗口，
-     * 尽量复用同 ID 槽位保持物理连续性，绝不销毁或重建任何几何体。
-     */
+     * 灏嗗璞℃睜涓殑 3D 妲戒綅缁戝畾鑷冲綋鍓嶆粴鍔ㄤ綅缃懆鍥寸殑鍙绐楀彛锛?     * 灏介噺澶嶇敤鍚?ID 妲戒綅淇濇寔鐗╃悊杩炵画鎬э紝缁濅笉閿€姣佹垨閲嶅缓浠讳綍鍑犱綍浣撱€?     */
     function syncWindow(
         items,
         activeIndex,
@@ -363,7 +232,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
         const assignedIndices = new Set();
         const freeSlots = [];
 
-        // 第一遍：保留仍在窗口内的同 ID 槽位，避免列表增删（如上甩不感兴趣）时闪烁或跳变
+        // 绗竴閬嶏細淇濈暀浠嶅湪绐楀彛鍐呯殑鍚?ID 妲戒綅锛岄伩鍏嶅垪琛ㄥ鍒狅紙濡備笂鐢╀笉鎰熷叴瓒ｏ級鏃堕棯鐑佹垨璺冲彉
         for (let i = 0; i < slots.length; i += 1) {
             const slot = slots[i];
             const nextIdx = slot.boundId
@@ -384,7 +253,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
             }
         }
 
-        // 第二遍：将新进入窗口的曲目分配给空闲槽位
+        // 绗簩閬嶏細灏嗘柊杩涘叆绐楀彛鐨勬洸鐩垎閰嶇粰绌洪棽妲戒綅
         let freeCursor = 0;
         for (let idx = start; idx <= end; idx += 1) {
             if (assignedIndices.has(idx)) continue;
@@ -403,7 +272,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
             );
         }
 
-        // 隐藏多余槽位
+        // 闅愯棌澶氫綑妲戒綅
         for (let i = freeCursor; i < freeSlots.length; i += 1) {
             const slot = freeSlots[i];
             slot.itemIndex = -1;
@@ -415,7 +284,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
             slot.settled = true;
         }
 
-        // 同步当前窗口引用的纹理白名单，避免 LRU 回收正在显示的封面与书脊
+        // 鍚屾褰撳墠绐楀彛寮曠敤鐨勭汗鐞嗙櫧鍚嶅崟锛岄伩鍏?LRU 鍥炴敹姝ｅ湪鏄剧ず鐨勫皝闈笌涔﹁剨
         const pinnedCovers = new Set();
         const pinnedSpines = new Set();
         for (let i = 0; i < slots.length; i += 1) {
@@ -486,7 +355,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
             : 0.0;
     }
 
-    /** 收到某张封面解码并上传完毕的通知后，立即刷新绑定该 URI 的所有槽位 */
+    /** 鏀跺埌鏌愬紶灏侀潰瑙ｇ爜骞朵笂浼犲畬姣曠殑閫氱煡鍚庯紝绔嬪嵆鍒锋柊缁戝畾璇?URI 鐨勬墍鏈夋Ы浣?*/
     function onCoverUploaded(uri, texture) {
         for (let i = 0; i < slots.length; i += 1) {
             const slot = slots[i];
@@ -496,7 +365,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
         }
     }
 
-    /** 每帧最多懒渲染 1 张距焦点最近的缺失书脊贴图，确保切换 50 首零卡顿 */
+    /** 姣忓抚鏈€澶氭噿娓叉煋 1 寮犺窛鐒︾偣鏈€杩戠殑缂哄け涔﹁剨璐村浘锛岀‘淇濆垏鎹?50 棣栭浂鍗￠】 */
     function flushOneSpine(activeIndex, items) {
         let bestSlot = null;
         let bestDist = Infinity;
@@ -549,7 +418,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
         }
     }
 
-    // 预分配每帧物理暂存向量与四元数，确保 rAF 零 GC 分配
+    // 棰勫垎閰嶆瘡甯х墿鐞嗘殏瀛樺悜閲忎笌鍥涘厓鏁帮紝纭繚 rAF 闆?GC 鍒嗛厤
     const targetPos = new THREE.Vector3();
     const targetRot = new THREE.Euler();
     const targetQuat = new THREE.Quaternion();
@@ -559,7 +428,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
         return THREE.MathUtils.lerp(current, target, 1 - Math.exp(-speed * dt));
     }
 
-    /** 单槽位物理弹簧、材质分级降载与视口剔除更新（零对象分配） */
+    /** 鍗曟Ы浣嶇墿鐞嗗脊绨с€佹潗璐ㄥ垎绾ч檷杞戒笌瑙嗗彛鍓旈櫎鏇存柊锛堥浂瀵硅薄鍒嗛厤锛?*/
     function animateSlot(
         slot,
         dt,
@@ -668,7 +537,7 @@ function createRecordPool(template, scene, renderer, artworkPipeline) {
     const pointerNdc = new THREE.Vector2();
     const pickRoots = [];
 
-    /** 基于当前可见池化槽位做射线拾取，返回命中的曲目索引 */
+    /** 鍩轰簬褰撳墠鍙姹犲寲妲戒綅鍋氬皠绾挎嬀鍙栵紝杩斿洖鍛戒腑鐨勬洸鐩储寮?*/
     function pickItemIndex(
         clientX,
         clientY,

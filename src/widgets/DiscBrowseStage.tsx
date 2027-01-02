@@ -5,6 +5,10 @@ import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 import { triggerHaptic } from '@/infra/haptics';
 import { localPathToUri } from '@/utils/media';
 
+const webViewContentAccessProps = {
+    allowContentAccess: true,
+} as Record<string, boolean>;
+
 export interface DiscBrowseStageItem {
     id: string;
     mediaKey?: string;
@@ -54,6 +58,7 @@ function normalizeArtworkUri(raw?: string): string | undefined {
     if (!raw) return undefined;
     const trimmed = raw.trim();
     if (!trimmed) return undefined;
+    if (trimmed.startsWith('//')) return `https:${trimmed}`;
     if (trimmed.startsWith('/')) return localPathToUri(trimmed);
     return trimmed;
 }
@@ -476,6 +481,7 @@ function DiscBrowseStageView({
                     allowFileAccess
                     allowFileAccessFromFileURLs
                     allowUniversalAccessFromFileURLs
+                    {...webViewContentAccessProps}
                     mixedContentMode="always"
                     overScrollMode="never"
                     bounces={false}

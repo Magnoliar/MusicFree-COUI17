@@ -44,7 +44,7 @@ export function buildEtchedMetallicSkiaImage(
     meta: EtchedLabelMeta,
     size = DEFAULT_ETCHED_SIZE,
 ): SkImage | null {
-    const surface = Skia.Surface.MakeOffscreen(size, size);
+    const surface = Skia.Surface.Make(size, size);
     if (!surface) {
         return null;
     }

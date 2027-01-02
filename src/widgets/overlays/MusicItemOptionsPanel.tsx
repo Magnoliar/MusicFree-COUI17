@@ -16,7 +16,7 @@ import { mediaMeta } from '@/core/mediaMeta';
 import { player, usePlaybackRate } from '@/core/player';
 import { playlist, useIsFavorite } from '@/core/playlist';
 import { usePlugin } from '@/core/plugin';
-import { iconSize, layout, space, useColors } from '@/design';
+import { layout, useColors } from '@/design';
 import { useT } from '@/i18n';
 import { copyText } from '@/infra/clipboard';
 import { triggerHaptic } from '@/infra/haptics';
@@ -30,6 +30,7 @@ import { showConfirmDialog } from '@/widgets/overlays/ConfirmDialog';
 
 import { showAddToPlaylistPanel } from './AddToPlaylistPanel';
 import { showLyricSearchPanel } from './LyricSearchPanel';
+import { styles } from './MusicItemOptionsPanel.styles';
 import {
     formatPlaybackRate,
     showPlaybackRatePicker,
@@ -45,23 +46,17 @@ import { showSleepTimerPanel } from './SleepTimerPanel';
 import type { OverlayProps } from '@/components/overlay';
 import type { IconName } from '@/components/ui/icons.generated';
 import type { AlbumItemBase, ArtistItem, MusicItem } from '@/types';
-
-/** 单曲「更多」面板的调用来源 */
 export type MusicItemOptionsSource =
     | { kind: 'history' }
     | { kind: 'localPlaylist'; playlistId: string }
     | { kind: 'localLibrary' }
     | { kind: 'downloaded' }
     | { kind: 'generic' };
-
 export interface MusicItemOptionsInput {
     item: MusicItem;
     source: MusicItemOptionsSource;
-    /** 显示倍速行：仅正在播放页打开时开启 */
     showPlaybackRate?: boolean;
 }
-
-/** 支持轻点跳详情、长按复制的信息行 */
 function JumpableInfoRow({
     icon,
     label,
@@ -115,8 +110,6 @@ function JumpableInfoRow({
         </Pressable>
     );
 }
-
-/** 定时关闭行：独立订阅倒计时避免整面板每秒重渲染 */
 function SleepTimerRow({ close }: { close: () => void }) {
     const t = useT();
     const summary = useSleepTimerSummary();
@@ -132,7 +125,6 @@ function SleepTimerRow({ close }: { close: () => void }) {
         />
     );
 }
-
 function MusicItemOptionsPanelView({
     payload,
     close,
@@ -167,7 +159,6 @@ function MusicItemOptionsPanelView({
         },
         [],
     );
-
     const isDownloaded = !isLocal && hasLocalFile;
     const downloadRow = isDownloaded
         ? {
@@ -177,10 +168,8 @@ function MusicItemOptionsPanelView({
                   : undefined,
           }
         : { label: t('common.download'), value: undefined };
-
     const failed = () =>
         showToast(t('feedback.operationFailed'), { type: 'error' });
-
     const toggleFavorite = () => {
         playlist.toggleFavorite(item).catch(failed);
     };
@@ -188,7 +177,6 @@ function MusicItemOptionsPanelView({
         close();
         showAddToPlaylistPanel({ items: [item], markAdded: true });
     };
-    // 下一首播放：插入当前曲之后的优先待播区（Up Next）
     const enqueueUpNext = () => {
         triggerHaptic('click');
         player
@@ -197,7 +185,6 @@ function MusicItemOptionsPanelView({
             .catch(failed);
         close();
     };
-    // 加入队尾：追加到整个播放队列末尾
     const enqueueAtEnd = () => {
         triggerHaptic('click');
         player
@@ -236,8 +223,6 @@ function MusicItemOptionsPanelView({
             failed();
         }
     };
-
-    // 歌手/专辑行轻点跳详情（本地曲直达本地集合，在线曲带超时与卸载守卫），长按保留复制
     const jumpToDetail = async (target: 'artist' | 'album') => {
         const keyword = target === 'artist' ? artist : album;
         if (!keyword || jumpingRef.current) {
@@ -301,7 +286,6 @@ function MusicItemOptionsPanelView({
             }
         }
     };
-
     const removeFromHistory = () => {
         history.remove(item);
         close();
@@ -396,7 +380,6 @@ function MusicItemOptionsPanelView({
             });
         }
     };
-
     return (
         <View style={styles.root}>
             <View style={styles.header}>
@@ -426,7 +409,6 @@ function MusicItemOptionsPanelView({
                     ) : null}
                 </View>
             </View>
-
             <View style={styles.quickbar}>
                 <LabeledIconButton
                     icon={isFavorited ? 'heart-filled' : 'heart'}
@@ -461,7 +443,6 @@ function MusicItemOptionsPanelView({
                     onPress={share}
                 />
             </View>
-
             <ScrollView style={styles.body}>
                 <PanelRow
                     icon="puzzle"
@@ -619,31 +600,4 @@ function MusicItemOptionsPanelView({
         </View>
     );
 }
-
-/** 单曲「更多」面板：歌曲头 + 快捷条 + 动作列表；歌手与专辑支持轻点跳转、长按复制 */
 export const showMusicItemOptionsPanel = definePanel(MusicItemOptionsPanelView);
-
-const styles = StyleSheet.create({
-    root: { flexGrow: 1, flexShrink: 1 },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.md,
-        paddingHorizontal: space.lg,
-        paddingBottom: space.md,
-    },
-    headerText: { flex: 1 },
-    headerSub: { marginTop: space.xs },
-    quickbar: { flexDirection: 'row', paddingHorizontal: space.md },
-    body: { flexGrow: 1, flexShrink: 1 },
-    jumpRow: {
-        minHeight: layout.hitTarget,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.md,
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-    },
-    iconSlot: { width: iconSize.lg, alignItems: 'center' },
-    jumpLabel: { flex: 1 },
-});

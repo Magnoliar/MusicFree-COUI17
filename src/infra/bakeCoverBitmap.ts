@@ -84,7 +84,7 @@ async function bakeCoverBitmap(spec: CoverBitmapSpec): Promise<BakedBitmap> {
         if (!source) {
             throw new Error('图片无法解码');
         }
-        surface = Skia.Surface.MakeOffscreen(width, height);
+        surface = Skia.Surface.Make(width, height);
         if (!surface) {
             throw new Error('无法创建离屏画布');
         }
@@ -221,10 +221,7 @@ function measureSampleColors(image: SkImage): SampledColors {
         averageColor: AVERAGE_COLOR_FALLBACK,
         dominantColor: null,
     };
-    const surface = Skia.Surface.MakeOffscreen(
-        COLOR_SAMPLE_SIZE,
-        COLOR_SAMPLE_SIZE,
-    );
+    const surface = Skia.Surface.Make(COLOR_SAMPLE_SIZE, COLOR_SAMPLE_SIZE);
     if (!surface) {
         return fallback;
     }

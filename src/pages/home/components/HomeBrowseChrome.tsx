@@ -8,20 +8,20 @@ import {
     Platform,
     Pressable,
     ScrollView,
-    StyleSheet,
     Text,
     View,
 } from 'react-native';
 
 import { Icon } from '@/components/ui/Icon';
 import { useTrackNasStatus } from '@/core/nasHoarderStore';
-import { layout } from '@/design';
 import { triggerHaptic } from '@/infra/haptics';
 import { useCouiTheme } from '@/theme/coui17';
 import { colord } from '@/utils/color';
 import { SCENARIO_PRESETS } from '@/widgets/RecommendTrackRow';
 
 import { LIBRARY_SORT_LABELS } from '../lib/homeBrowseHelpers';
+
+import { styles } from './HomeBrowseChrome.styles';
 
 import type {
     BrowseEntity,
@@ -511,106 +511,4 @@ export const FocusedPreviewFooter = memo(function FocusedPreviewFooterBase({
             ) : null}
         </View>
     );
-});
-
-const styles = StyleSheet.create({
-    topBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: layout.screenGutter,
-        paddingBottom: 8,
-    },
-    spaceTabs: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    spaceTabText: { fontSize: 20, letterSpacing: -0.3 },
-    tabActiveWeight: { fontWeight: '700' },
-    tabIdleWeight: { fontWeight: '500' },
-    tabDivider: { width: 1, height: 15 },
-    tabDividerDark: { backgroundColor: 'rgba(255,255,255,0.18)' },
-    tabDividerLight: { backgroundColor: 'rgba(0,0,0,0.16)' },
-    topRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    refreshSpinner: { marginRight: 4 },
-    topIconBtn: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    subBar: {
-        height: 36,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingRight: layout.screenGutter,
-        marginBottom: 4,
-    },
-    subBarFlex: { flex: 1 },
-    subBarScroll: {
-        paddingLeft: layout.screenGutter,
-        paddingRight: 8,
-        alignItems: 'center',
-        gap: 7,
-    },
-    pill: {
-        height: 30,
-        paddingHorizontal: 11,
-        borderRadius: 15,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-    },
-    pillText: { fontSize: 12.5, fontWeight: '600' },
-    all50Btn: {
-        height: 30,
-        paddingHorizontal: 11,
-        borderRadius: 15,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginLeft: 6,
-    },
-    kindSwitch: {
-        height: 30,
-        borderRadius: 15,
-        padding: 2,
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    kindChip: {
-        height: 26,
-        paddingHorizontal: 9,
-        borderRadius: 13,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    kindChipText: { fontSize: 12, fontWeight: '600' },
-    footerBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: layout.screenGutter,
-        paddingVertical: 10,
-        gap: 12,
-    },
-    footerMeta: { flex: 1, minWidth: 0, gap: 2 },
-    footerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-    footerTitle: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
-    footerBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
-    footerBadgeText: { fontSize: 10.5, fontWeight: '700' },
-    footerSub: { fontSize: 12.5 },
-    footerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    upNextBtn: {
-        height: 34,
-        paddingHorizontal: 13,
-        borderRadius: 17,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    upNextBtnText: { fontSize: 13, fontWeight: '600' },
-    moreCircle: {
-        width: 34,
-        height: 34,
-        borderRadius: 17,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
 });

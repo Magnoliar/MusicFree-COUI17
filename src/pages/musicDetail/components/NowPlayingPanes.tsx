@@ -171,7 +171,7 @@ export function NowPlayingPanes() {
                                 若某端字体让内部真高超过 53，文字会向下越出这个壳
                                 （RN 默认不裁切），吃掉页面底距，而不会反过来挤小封面 */}
                             <View style={styles.paneProgress}>
-                                <Progress key={key} />
+                                <Progress key={key} compact />
                             </View>
                         </View>
                     ) : null}
@@ -205,7 +205,7 @@ export function NowPlayingPanes() {
                                     // 的时间行没传 lineHeight、真实高由原生字体度量定。
                                     // 这一层把它钉成预算值，让「101 装得下」是实测而非假设
                                     <View style={styles.stripProgress}>
-                                        <Progress key={key} />
+                                        <Progress key={key} compact />
                                     </View>
                                 ) : null}
                             </View>
@@ -225,7 +225,9 @@ export function NowPlayingPanes() {
                                     ) : null}
                                 </View>
                                 {/* 封面退场 → 左栏没了，进度回到右栏底部、控件之上 */}
-                                {coverSize > 0 ? null : <Progress key={key} />}
+                                {coverSize > 0 ? null : (
+                                    <Progress key={key} compact />
+                                )}
                                 <PlayControls scale="compact" />
                             </View>
                         )}

@@ -13,6 +13,7 @@ import {
     TextInput,
     View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { showToast } from '@/components/overlay';
 import {
@@ -41,6 +42,7 @@ export function RecommendCustomizeSheet({
     onSavedAndRefresh,
 }: RecommendCustomizeSheetProps) {
     const { colors, isDark } = useCouiTheme();
+    const insets = useSafeAreaInsets();
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [dailyCount, setDailyCount] = useState(50);
@@ -121,6 +123,7 @@ export function RecommendCustomizeSheet({
             visible={visible}
             transparent
             animationType="slide"
+            statusBarTranslucent
             onRequestClose={onClose}
         >
             <View
@@ -132,6 +135,7 @@ export function RecommendCustomizeSheet({
                         styles.sheet,
                         {
                             backgroundColor: isDark ? '#18181b' : '#f2f3f5',
+                            paddingBottom: Math.max(insets.bottom, 16),
                         },
                     ]}
                 >

@@ -51,7 +51,7 @@ export const ETCHED_EXIT_KEEP_ALIVE_MS = 320;
 export interface DisposableSkiaRuntime {
     Data: Pick<typeof Skia.Data, 'fromBase64' | 'fromBytes'>;
     Image: Pick<typeof Skia.Image, 'MakeImageFromEncoded'>;
-    Surface: Pick<typeof Skia.Surface, 'MakeOffscreen'>;
+    Surface: Pick<typeof Skia.Surface, 'Make'>;
     Paint: typeof Skia.Paint;
     Color: typeof Skia.Color;
     XYWHRect: typeof Skia.XYWHRect;
@@ -65,9 +65,13 @@ async function loadSkiaDataFromUri(
     runtime: DisposableSkiaRuntime,
     signal?: AbortSignal,
 ): Promise<SkData | null> {
-    const trimmed = uri.trim();
+    let trimmed = uri.trim();
     if (!trimmed) {
         return null;
+    }
+
+    if (/^\/\//.test(trimmed)) {
+        trimmed = `https:${trimmed}`;
     }
 
     // data:image/...;base64,... 直接解码
@@ -76,8 +80,23 @@ async function loadSkiaDataFromUri(
         if (commaIdx < 0) {
             return null;
         }
-        const b64 = trimmed.slice(commaIdx + 1).trim();
-        return b64 ? runtime.Data.fromBase64(b64) : null;
+        const encoded = trimmed.slice(commaIdx + 1).trim();
+        if (!encoded) {
+            return null;
+        }
+        try {
+            const b64 = encoded
+                .replace(/-/g, '+')
+                .replace(/_/g, '/')
+                .replace(/\s+/g, '');
+            if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) {
+                return null;
+            }
+            const padded = b64.padEnd(Math.ceil(b64.length / 4) * 4, '=');
+            return runtime.Data.fromBase64(padded);
+        } catch {
+            return null;
+        }
     }
 
     // 远端 HTTP(S) 封面：带 8s AbortController 超时与数组字节解码
@@ -178,7 +197,7 @@ export async function decodeDisposableSkiaImage(
         const srcY = (srcH - cropSide) / 2;
         const targetSide = Math.max(1, Math.min(maxDim, Math.round(cropSide)));
 
-        surface = runtime.Surface.MakeOffscreen(targetSide, targetSide);
+        surface = runtime.Surface.Make(targetSide, targetSide);
         if (!surface) {
             return null;
         }

@@ -1,16 +1,19 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import { createArtworkPipeline, loadBinaryAsset } from './artwork.js';
+import { createDiagnostics } from './diagnostics.js';
+import { installStageLifecycle } from './lifecycle.js';
 import { createStageLighting } from './optics.js';
 import { createRecordPool } from './records.js';
+import { createStageLayout } from './stageLayout.js';
+import { normalizeItem } from './stageListState.js';
+import { createStageStateBridge } from './stageStateBridge.js';
 import { bindStageGestures, createRulerUI } from './ui.js';
-
 const DARK_BG = '#08090B';
 const LIGHT_BG = '#F6F5F1';
 const GLB_ASSET_URL = './jewel_case.glb';
 const SETTLE_THRESHOLD_FRAMES = 10;
-
 const canvas = document.querySelector('#stage');
 const state = {
     ready: false,
@@ -24,7 +27,6 @@ const state = {
     playingMediaKey: null,
 };
 const motion = { shelf: 0, pullPreview: 0, pullTarget: 0 };
-
 let items = [];
 let recordPool = null;
 let animationId = 0;
@@ -35,18 +37,14 @@ let frames = 0;
 let lastTickIndex = -1;
 let isScrubbing = false;
 let openLiftAnim = null;
-let fpsProbe = null;
 let queuedItems = null;
 let queuedFocus = null;
 let viewportWidth = 1;
 let viewportHeight = 1;
-
 const errors = [];
-
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 const ease = (cur, target, dt, speed) =>
     THREE.MathUtils.lerp(cur, target, 1 - Math.exp(-speed * dt));
-
 function emit(type, payload = {}) {
     window.ReactNativeWebView?.postMessage(JSON.stringify({ type, payload }));
     window.dispatchEvent(
@@ -58,7 +56,6 @@ function emitFocusChange(index) {
     const current = items[index];
     if (current) emit('focusChange', { index, item: current });
 }
-
 function findPlayingIndex() {
     if (!state.playingMediaKey || !items.length) return -1;
     for (let i = 0; i < items.length; i += 1) {
@@ -70,7 +67,6 @@ function findPlayingIndex() {
     }
     return -1;
 }
-
 function stopLoop() {
     if (animationId) {
         cancelAnimationFrame(animationId);
@@ -79,7 +75,6 @@ function stopLoop() {
     lastTime = 0;
     sleeping = true;
 }
-
 function wake() {
     if (!state.ready || state.paused || document.hidden) return;
     settledFrames = 0;
@@ -89,7 +84,6 @@ function wake() {
         animationId = requestAnimationFrame(frame);
     }
 }
-
 const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -100,15 +94,12 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.98;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(DARK_BG);
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 70);
 camera.position.set(0, 0.18, 9.6);
-
 const lighting = createStageLighting(scene, renderer, DARK_BG, LIGHT_BG);
 const artworkPipeline = createArtworkPipeline(renderer, wake);
-
 function applyLiveScroll(nextScroll, minBound, maxBound) {
     state.scroll = clamp(nextScroll, minBound, maxBound);
     const idx = clamp(Math.round(state.scroll), 0, items.length - 1);
@@ -123,7 +114,6 @@ function applyLiveScroll(nextScroll, minBound, maxBound) {
     ruler.markDirty();
     wake();
 }
-
 const ruler = createRulerUI({
     getCount: () => items.length,
     getScroll: () => state.scroll,
@@ -162,7 +152,6 @@ const ruler = createRulerUI({
         wake();
     },
 });
-
 const gestures = bindStageGestures(canvas, {
     getCount: () => items.length,
     getScroll: () => state.scroll,
@@ -266,68 +255,26 @@ const gestures = bindStageGestures(canvas, {
         }
     },
 });
-
-function resize() {
-    viewportWidth = Math.max(1, window.innerWidth);
-    viewportHeight = Math.max(1, window.innerHeight);
-    const aspect = viewportWidth / viewportHeight;
-    renderer.setSize(viewportWidth, viewportHeight, false);
-    camera.aspect = aspect;
-    camera.position.z = THREE.MathUtils.clamp(
-        3.3 / Math.max(aspect * 0.6306, 0.28),
-        7.8,
-        11.2,
-    );
-    // 按画布宽高比平滑插值相机高度，避免高度微调（如撤销条或软键盘）跨过阈值产生阶跃跳变
-    const yFactor = clamp((aspect - 0.55) / 0.25, 0, 1);
-    camera.position.y = THREE.MathUtils.lerp(0.24, 0.14, yFactor);
-    camera.updateProjectionMatrix();
-    ruler.markDirty();
-    wake();
-}
-window.addEventListener('resize', resize);
-resize();
-
-window.addEventListener('error', e => {
-    errors.push(e.message);
-    emit('error', { message: e.message });
+installStageLifecycle({
+    windowRef: window,
+    documentRef: document,
+    canvas,
+    renderer,
+    camera,
+    ruler,
+    lighting,
+    state,
+    errors,
+    clamp,
+    wake,
+    stopLoop,
+    emit,
+    onViewportResize: (width, height) => {
+        viewportWidth = width;
+        viewportHeight = height;
+    },
 });
-document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopLoop();
-    else if (!state.paused) wake();
-});
-canvas.addEventListener('webglcontextlost', e => {
-    e.preventDefault();
-    stopLoop();
-    emit('contextLost');
-});
-canvas.addEventListener('webglcontextrestored', () => {
-    lighting.rebuildEnv(!state.isDark);
-    if (!state.paused) wake();
-    emit('contextRestored');
-});
-
-// ---------------- 对外冻结桥接接口 window.DiscStageBridge ----------------
-
-function normalizeItem(raw) {
-    return {
-        id: String(raw.id),
-        mediaKey: raw.mediaKey ? String(raw.mediaKey) : undefined,
-        kind: raw.kind || 'track',
-        title: String(raw.title || ''),
-        artist: String(raw.artist || ''),
-        album: raw.album ? String(raw.album) : undefined,
-        year:
-            raw.year !== undefined && raw.year !== null
-                ? String(raw.year)
-                : undefined,
-        artwork: typeof raw.artwork === 'string' ? raw.artwork : undefined,
-        inNas: Boolean(raw.inNas),
-        qualityLabel: raw.qualityLabel ? String(raw.qualityLabel) : undefined,
-        count: typeof raw.count === 'number' ? raw.count : undefined,
-    };
-}
-
+// ---------------- 瀵瑰鍐荤粨妗ユ帴鎺ュ彛 window.DiscStageBridge ----------------
 function setItems(nextList, focusIndex) {
     const safeList = Array.isArray(nextList)
         ? nextList.filter(o => o && typeof o.id === 'string').map(normalizeItem)
@@ -338,8 +285,7 @@ function setItems(nextList, focusIndex) {
         if (hasExplicitFocus) queuedFocus = Math.trunc(focusIndex);
         return;
     }
-
-    // 幂等保护：同顺序同 ID 列表原地刷新元数据与封面，绝不重建对象池或打断滑动
+    // 骞傜瓑淇濇姢锛氬悓椤哄簭鍚?ID 鍒楄〃鍘熷湴鍒锋柊鍏冩暟鎹笌灏侀潰锛岀粷涓嶉噸寤哄璞℃睜鎴栨墦鏂粦鍔?
     if (
         items.length === safeList.length &&
         safeList.every((e, i) => items[i]?.id === e.id)
@@ -363,7 +309,6 @@ function setItems(nextList, focusIndex) {
         wake();
         return;
     }
-
     const prevIds = new Set(items.map(o => o.id));
     const isFullSwap =
         items.length === 0 || !safeList.some(o => prevIds.has(o.id));
@@ -397,17 +342,13 @@ function setItems(nextList, focusIndex) {
     ruler.markDirty();
     wake();
 }
-
-function setLayout(mode) {
-    if ((mode !== 'wave' && mode !== 'shelf') || state.layoutMode === mode)
-        return;
-    state.layoutMode = mode;
-    // 首次真正绘制前直接落位目标布局，消除冷启 wave 到 shelf 首帧形变闪烁
-    if (frames === 0) motion.shelf = mode === 'shelf' ? 1 : 0;
-    ruler.markDirty();
-    wake();
-}
-
+const stageLayout = createStageLayout({
+    state,
+    getFrames: () => frames,
+    getMotion: () => motion,
+    getRuler: () => ruler,
+    wake,
+});
 function setFocusedIndex(index, snapImmediately = false) {
     if (!Number.isFinite(index)) return;
     if (!state.ready || !recordPool) {
@@ -434,169 +375,45 @@ function setFocusedIndex(index, snapImmediately = false) {
     ruler.markDirty();
     wake();
 }
-
-function setPlayingKey(mediaKey) {
-    const normalized =
-        typeof mediaKey === 'string' && mediaKey.length > 0 ? mediaKey : null;
-    if (state.playingMediaKey === normalized) return;
-    // 严守 I1：仅刷新匹配唱片的克制播放微标，绝不改写 active 或覆盖元数据
-    state.playingMediaKey = normalized;
-    recordPool?.updatePlayingKey(items, normalized);
-    ruler.markDirty();
-    wake();
-}
-
-function setTheme(isDarkInput) {
-    const nextDark =
-        typeof isDarkInput === 'string'
-            ? isDarkInput !== 'light'
-            : Boolean(isDarkInput);
-    if (state.isDark === nextDark) return;
-    state.isDark = nextDark;
-    ruler.setTheme(nextDark);
-    lighting.applyTheme(nextDark);
-    recordPool?.setTheme(!nextDark);
-    ruler.markDirty();
-    wake();
-}
-
-function setPaused(paused) {
-    const nextPaused = Boolean(paused);
-    if (state.paused === nextPaused) return;
-    state.paused = nextPaused;
-    if (nextPaused) stopLoop();
-    else wake();
-}
-
-function updateArtwork(id, uri) {
-    if (typeof id !== 'string' || typeof uri !== 'string' || !uri) return;
-    // 舞台尚未就绪时将预到达的封面补丁写入 queuedItems，避免静默丢失
-    if (!state.ready || !recordPool) {
-        if (queuedItems) {
-            const queuedIdx = queuedItems.findIndex(entry => entry.id === id);
-            if (queuedIdx >= 0) queuedItems[queuedIdx].artwork = uri;
-        }
-        return;
-    }
-    const matchedIndex = items.findIndex(entry => entry.id === id);
-    if (matchedIndex < 0) return;
-    items[matchedIndex].artwork = uri;
-    artworkPipeline.clearFailed(uri);
-    const cached = artworkPipeline.getCachedCover(uri);
-    if (cached) recordPool?.onCoverUploaded(uri, cached);
-    else
-        artworkPipeline.requestCover(
-            uri,
-            Math.abs(matchedIndex - state.active),
-        );
-    recordPool?.syncWindow(
-        items,
-        state.active,
-        state.scroll,
-        state.playingMediaKey,
-        false,
-    );
-    wake();
-}
-
-function getDiagnostics() {
-    const gl = renderer.getContext();
-    return {
-        ready: state.ready,
-        webgl2: renderer.capabilities.isWebGL2,
-        renderer: gl.getParameter(gl.RENDERER),
-        frames,
-        drawCalls: renderer.info.render.calls,
-        triangles: renderer.info.render.triangles,
-        textures: renderer.info.memory.textures,
-        geometries: renderer.info.memory.geometries,
-        paused: state.paused,
-        sleeping,
-        settledFrames,
-        poolSize: recordPool ? recordPool.slots.length : 0,
-        itemCount: items.length,
-        active: state.active,
-        layoutMode: state.layoutMode,
-        isDark: state.isDark,
-        playingMediaKey: state.playingMediaKey,
-        background: `#${scene.background.getHexString()}`,
-        errors: [...errors],
-    };
-}
-
-/** 内置 Spike 1 ColorOS 120Hz 刷新率探针，统计真实渲染帧率与 P50/P95/Max 帧耗时 */
-function measureFps(targetFrames = 120) {
-    const count = clamp(Math.trunc(Number(targetFrames) || 120), 10, 600);
-    if (fpsProbe) {
-        fpsProbe.resolve({
-            fps: 0,
-            p50: 0,
-            p95: 0,
-            max: 0,
-            drawCalls: renderer.info.render.calls,
-            textures: renderer.info.memory.textures,
-            paused: state.paused,
-        });
-        fpsProbe = null;
-    }
-    return new Promise(resolve => {
-        const restorePaused = state.paused;
-        fpsProbe = {
-            remaining: count,
-            lastStamp: 0,
-            deltas: [],
-            resolve,
-            restorePaused,
-        };
-        if (restorePaused) state.paused = false;
-        wake();
-    });
-}
-
+const stageStateBridge = createStageStateBridge({
+    state,
+    getItems: () => items,
+    getRecordPool: () => recordPool,
+    getQueuedItems: () => queuedItems,
+    getArtworkPipeline: () => artworkPipeline,
+    getRuler: () => ruler,
+    getLighting: () => lighting,
+    wake,
+    stopLoop,
+});
+const diagnostics = createDiagnostics({
+    renderer,
+    scene,
+    camera,
+    state,
+    getItems: () => items,
+    getRecordPool: () => recordPool,
+    getFrames: () => frames,
+    getSleeping: () => sleeping,
+    getSettledFrames: () => settledFrames,
+    getErrors: () => errors,
+    clamp,
+    wake,
+    stopLoop,
+    emit,
+});
 window.DiscStageBridge = {
     setItems,
-    setLayout,
+    setLayout: stageLayout.setLayout,
     setFocusedIndex,
-    setPlayingKey,
-    setTheme,
-    setPaused,
-    updateArtwork,
-    getDiagnostics,
-    measureFps,
+    setPlayingKey: stageStateBridge.setPlayingKey,
+    setTheme: stageStateBridge.setTheme,
+    setPaused: stageStateBridge.setPaused,
+    updateArtwork: stageStateBridge.updateArtwork,
+    getDiagnostics: diagnostics.getDiagnostics,
+    measureFps: diagnostics.measureFps,
 };
-
-// ---------------- 零 GC 渲染循环与按需休眠 ----------------
-
-function finalizeFpsProbe() {
-    const probe = fpsProbe;
-    fpsProbe = null;
-    camera.position.x = 0;
-    const sorted = [...probe.deltas].sort((a, b) => a - b);
-    const mean = sorted.length
-        ? sorted.reduce((acc, v) => acc + v, 0) / sorted.length
-        : 16.67;
-    const p50 = sorted.length ? sorted[Math.floor(sorted.length * 0.5)] : 0;
-    const p95 = sorted.length
-        ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]
-        : 0;
-    const max = sorted.length ? sorted[sorted.length - 1] : 0;
-    const report = {
-        fps: Math.round((1000 / Math.max(0.1, mean)) * 10) / 10,
-        p50: Math.round(p50 * 100) / 100,
-        p95: Math.round(p95 * 100) / 100,
-        max: Math.round(max * 100) / 100,
-        drawCalls: renderer.info.render.calls,
-        textures: renderer.info.memory.textures,
-        paused: Boolean(probe.restorePaused),
-    };
-    if (probe.restorePaused) {
-        state.paused = true;
-        stopLoop();
-    }
-    emit('fpsReport', report);
-    probe.resolve(report);
-}
-
+// ---------------- 闆?GC 娓叉煋寰幆涓庢寜闇€浼戠湢 ----------------
 function frame(ms) {
     animationId = 0;
     if (state.paused || document.hidden) {
@@ -605,24 +422,15 @@ function frame(ms) {
     }
     const dt = lastTime ? Math.min((ms - lastTime) / 1000, 0.05) : 0.016;
     lastTime = ms;
-
-    if (fpsProbe) {
-        if (fpsProbe.lastStamp > 0)
-            fpsProbe.deltas.push(ms - fpsProbe.lastStamp);
-        fpsProbe.lastStamp = ms;
-        camera.position.x = Math.sin(frames * 0.7) * 0.0004;
-    }
-
+    diagnostics.sampleFrame(ms, frames);
     const targetShelf = state.layoutMode === 'shelf' ? 1 : 0;
     motion.shelf = ease(motion.shelf, targetShelf, dt, 7);
     motion.pullPreview = ease(motion.pullPreview, motion.pullTarget, dt, 14);
-
     if (!gestures.isActive() && !isScrubbing && items.length > 0) {
         state.scroll = ease(state.scroll, state.active, dt, 8);
         state.scrollVelocity *= Math.exp(-dt * 7);
         if (Math.abs(state.scrollVelocity) < 0.004) state.scrollVelocity = 0;
     }
-
     if (recordPool && items.length > 0) {
         recordPool.syncWindow(
             items,
@@ -642,7 +450,6 @@ function frame(ms) {
     const renderedSpine = recordPool
         ? recordPool.flushOneSpine(state.active, items)
         : false;
-
     let activeLift = 0;
     if (openLiftAnim) {
         openLiftAnim.elapsed += dt;
@@ -654,7 +461,6 @@ function frame(ms) {
         activeLift = Math.sin(progress * Math.PI);
         if (progress >= 1) openLiftAnim = null;
     }
-
     let anyUnsettled = false;
     if (recordPool) {
         const dislikeLocked = gestures.getLock() === 'dislike';
@@ -673,28 +479,20 @@ function frame(ms) {
             if (slot.root.visible && !slot.settled) anyUnsettled = true;
         }
     }
-
     ruler.draw(state, findPlayingIndex());
     renderer.render(scene, camera);
     frames += 1;
-
-    if (fpsProbe) {
-        fpsProbe.remaining -= 1;
-        if (fpsProbe.remaining <= 0) {
-            finalizeFpsProbe();
-            if (state.paused) return;
-        } else {
-            animationId = requestAnimationFrame(frame);
-            return;
-        }
+    const probeResult = diagnostics.afterRender();
+    if (probeResult.active) {
+        if (probeResult.done && state.paused) return;
+        animationId = requestAnimationFrame(frame);
+        return;
     }
-
     if (items.length === 0) {
         settledFrames = SETTLE_THRESHOLD_FRAMES;
         stopLoop();
         return;
     }
-
     const hasPendingWork =
         uploadedCover ||
         renderedSpine ||
@@ -710,7 +508,6 @@ function frame(ms) {
         Math.abs(state.scrollVelocity) > 0.004 ||
         Math.abs(motion.shelf - targetShelf) > 0.001 ||
         Math.abs(motion.pullPreview - motion.pullTarget) > 0.001;
-
     settledFrames = isAnimating ? 0 : settledFrames + 1;
     if (settledFrames >= SETTLE_THRESHOLD_FRAMES) {
         state.scroll = state.active;
@@ -723,7 +520,6 @@ function frame(ms) {
     }
     animationId = requestAnimationFrame(frame);
 }
-
 async function init() {
     try {
         const buffer = await loadBinaryAsset(GLB_ASSET_URL);
@@ -770,5 +566,4 @@ async function init() {
         emit('error', { message });
     }
 }
-
 init();

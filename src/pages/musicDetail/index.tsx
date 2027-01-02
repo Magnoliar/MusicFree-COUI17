@@ -11,7 +11,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     BackHandler,
     Pressable,
-    StyleSheet,
     useWindowDimensions,
     View,
 } from 'react-native';
@@ -31,9 +30,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Screen } from '@/components/layout/Screen';
 import { showToast } from '@/components/overlay';
 import { Icon } from '@/components/ui/Icon';
-import { IconButton, iconButtonEdgeInset } from '@/components/ui/IconButton';
+import { IconButton } from '@/components/ui/IconButton';
 import { Text } from '@/components/ui/Text';
-import { useConfig } from '@/core/config';
+import { config, useConfig } from '@/core/config';
 import { useLyric } from '@/core/lyric';
 import { useTrackNasStatus } from '@/core/nasHoarder';
 import {
@@ -49,7 +48,6 @@ import {
     useDuration,
     usePlaybackState,
 } from '@/core/player';
-import { layout, radius, space } from '@/design';
 import { useLayoutClass } from '@/hooks/useLayoutClass';
 import { useT } from '@/i18n';
 import { triggerHaptic } from '@/infra/haptics';
@@ -78,24 +76,21 @@ import {
     useMacroPlayerActions,
 } from './hooks/useMacroPlayerActions';
 import { playerContentInsetFor, playerFormFor } from './lib/layout';
+import { styles } from './styles';
 
 import type { QualityKey } from '@/types';
-
 const OPEN_SPRING = {
     damping: 20,
     stiffness: 215,
     mass: 0.85,
 };
-
 /** 本次应用会话内记住用户手动滑动偏好的锚点（lyrics 或 disc） */
 let sessionPreferredAnchor: 'lyrics' | 'disc' | null = null;
-
 /** 全站唯一统一播放页入口 */
 export default function MusicDetailScreen() {
     const layoutClass = useLayoutClass();
     const { width, height } = useWindowDimensions();
     const insets = useSafeAreaInsets();
-
     if (layoutClass === 'tabletLandscape') {
         return <NowPlayingWide />;
     }
@@ -111,7 +106,6 @@ export default function MusicDetailScreen() {
     }
     return <MacroNowPlayingScreen compact={form === 'compact'} />;
 }
-
 /** 局部放大开盒统一播放页（手机竖屏与竖屏平板主实现） */
 function MacroNowPlayingScreen({
     contentInset = 0,
@@ -125,7 +119,6 @@ function MacroNowPlayingScreen({
     const insets = useSafeAreaInsets();
     const { width, height } = useWindowDimensions();
     const t = useT();
-
     const current = useCurrentMusic();
     const playbackState = usePlaybackState();
     const durationSec = useDuration();
@@ -140,7 +133,6 @@ function MacroNowPlayingScreen({
         timed: lyricTimed,
         lines: lyricLines,
     } = useLyric();
-
     const nasStatus = useTrackNasStatus(current);
     const isNavidromeTrack = Boolean(
         current?.platform.toLowerCase().includes('navidrome'),
@@ -149,11 +141,9 @@ function MacroNowPlayingScreen({
         isNavidromeTrack ||
         nasStatus === 'in_nas' ||
         Boolean(routeInfo?.inNasLibrary);
-
     const trackKey = current ? mediaKey(current) : 'none';
     const isPlaying = playbackState === PlaybackState.Playing;
     const hasTimedLyrics = lyricTimed && lyricLines.length > 0;
-
     const [routeSheetVisible, setRouteSheetVisible] = useState(false);
     const [fullscreenLyrics, setFullscreenLyrics] = useState(false);
     const [favoritePulseSeq, setFavoritePulseSeq] = useState(0);
@@ -201,6 +191,32 @@ function MacroNowPlayingScreen({
         sessionPreferredAnchor !== null,
     );
     const autoAlignedTrackRef = useRef<string | null>(null);
+    const previousAnchorPrefRef = useRef(defaultAnchorPref);
+
+    useEffect(() => {
+        const unsubscribe = config.subscribe(
+            ['appearance.playerDefaultAnchor'],
+            () => {
+                sessionPreferredAnchor = null;
+                userManualAnchoredRef.current = false;
+                autoAlignedTrackRef.current = null;
+            },
+        );
+        return unsubscribe;
+    }, []);
+
+    useEffect(() => {
+        if (previousAnchorPrefRef.current === defaultAnchorPref) {
+            return;
+        }
+        previousAnchorPrefRef.current = defaultAnchorPref;
+        sessionPreferredAnchor = null;
+        userManualAnchoredRef.current = false;
+        autoAlignedTrackRef.current = null;
+        setAnchor(
+            resolveDefaultAnchor(defaultAnchorPref, hasTimedLyrics, null),
+        );
+    }, [defaultAnchorPref, hasTimedLyrics]);
 
     useEffect(() => {
         if (
@@ -242,10 +258,13 @@ function MacroNowPlayingScreen({
         if (navigation.canGoBack()) {
             navigation.goBack();
         } else {
+            openProgress.value = 1;
+            pullDownY.value = 0;
             dismissingRef.current = false;
             dismissingShared.value = false;
+            navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
         }
-    }, [navigation, dismissingShared]);
+    }, [dismissingShared, navigation, openProgress, pullDownY]);
 
     const dismissPlayer = useCallback(() => {
         if (dismissingRef.current) {
@@ -312,49 +331,61 @@ function MacroNowPlayingScreen({
         viewportHShared.value = height;
     }, [height, viewportHShared]);
 
-    const headerPullGesture = usePanGesture({
-        activeOffsetY: 12,
-        failOffsetX: [-16, 16],
-        onBegin: e => {
-            'worklet';
-            pullStartY.value = e.absoluteY;
-            pullAllowed.value =
-                e.absoluteY <=
-                viewportHShared.value * HEADER_DISMISS_ZONE_RATIO;
-        },
-        onUpdate: e => {
-            'worklet';
-            if (!pullAllowed.value || e.translationY < 0) {
-                return;
-            }
-            pullDownY.value = Math.min(180, e.translationY * 0.72);
-        },
-        onDeactivate: e => {
-            'worklet';
-            if (!pullAllowed.value) {
-                pullDownY.value = withSpring(0, OPEN_SPRING);
-                return;
-            }
-            const shouldClose = shouldDismissFromHeaderPull(
-                pullStartY.value,
-                viewportHShared.value,
-                e.translationY,
-                e.velocityY,
-            );
-            if (shouldClose) {
-                dismissingShared.value = true;
-                scheduleOnRN(dismissPlayer);
-            } else {
-                pullDownY.value = withSpring(0, OPEN_SPRING);
-            }
-        },
-        onFinalize: () => {
-            'worklet';
-            if (!dismissingShared.value && pullDownY.value > 0) {
-                pullDownY.value = withSpring(0, OPEN_SPRING);
-            }
-        },
-    });
+    const headerPullGesture = usePanGesture(
+        useMemo<NonNullable<Parameters<typeof usePanGesture>[0]>>(
+            () => ({
+                activeOffsetY: 12,
+                failOffsetX: [-16, 16],
+                onBegin: e => {
+                    'worklet';
+                    pullStartY.value = e.absoluteY;
+                    pullAllowed.value =
+                        e.absoluteY <=
+                        viewportHShared.value * HEADER_DISMISS_ZONE_RATIO;
+                },
+                onUpdate: e => {
+                    'worklet';
+                    if (!pullAllowed.value || e.translationY < 0) {
+                        return;
+                    }
+                    pullDownY.value = Math.min(180, e.translationY * 0.72);
+                },
+                onDeactivate: e => {
+                    'worklet';
+                    if (!pullAllowed.value) {
+                        pullDownY.value = withSpring(0, OPEN_SPRING);
+                        return;
+                    }
+                    const shouldClose = shouldDismissFromHeaderPull(
+                        pullStartY.value,
+                        viewportHShared.value,
+                        e.translationY,
+                        e.velocityY,
+                    );
+                    if (shouldClose) {
+                        dismissingShared.value = true;
+                        scheduleOnRN(dismissPlayer);
+                    } else {
+                        pullDownY.value = withSpring(0, OPEN_SPRING);
+                    }
+                },
+                onFinalize: () => {
+                    'worklet';
+                    if (!dismissingShared.value && pullDownY.value > 0) {
+                        pullDownY.value = withSpring(0, OPEN_SPRING);
+                    }
+                },
+            }),
+            [
+                dismissingShared,
+                dismissPlayer,
+                pullAllowed,
+                pullDownY,
+                pullStartY,
+                viewportHShared,
+            ],
+        ),
+    );
 
     const sheetPullStyle = useAnimatedStyle(() => {
         const dy = pullDownY.value;
@@ -560,36 +591,3 @@ function MacroNowPlayingScreen({
         </Screen>
     );
 }
-
-const styles = StyleSheet.create({
-    content: {
-        flex: 1,
-    },
-    headerZone: {
-        height: 52,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: iconButtonEdgeInset(layout.screenGutter),
-        gap: space.sm,
-    },
-    sourcePill: {
-        flexShrink: 1,
-        maxWidth: '64%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: radius.full,
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    },
-    sourcePillText: {
-        flexShrink: 1,
-    },
-    stageCenter: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-});

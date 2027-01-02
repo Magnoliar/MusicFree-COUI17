@@ -80,7 +80,10 @@ export function RootNavigator() {
             <Stack.Screen
                 name="MusicDetail"
                 component={MusicDetailScreen}
-                options={{ animation: 'fade' }}
+                getId={() => 'music-detail'}
+                options={{
+                    animation: 'fade',
+                }}
             />
             <Stack.Screen
                 name="MusicComments"
